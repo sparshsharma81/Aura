@@ -49,9 +49,12 @@ relays the setup messages, and only between the two participants of a call (`bac
 The caller may also receive `call:unavailable` (callee offline) or `call:busy`. If a participant's last
 tab disconnects, the other side gets `call:ended` with reason `disconnected`.
 
-**ICE servers:** `GET /api/v1/call/ice-servers` returns public STUN servers plus an optional TURN relay
-(`TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`). Without TURN, calls between some networks (strict
-corporate firewalls, some mobile carriers) may fail to connect. A TURN service such as
-[Metered](https://www.metered.ca/tools/openrelay/), Twilio, or a self-hosted coturn fixes that.
+**ICE servers:** `GET /api/v1/call/ice-servers` returns public STUN servers plus TURN relay credentials from
+Cloudflare (`CLOUDFLARE_TURN_KEY_ID` / `CLOUDFLARE_TURN_API_TOKEN`), Metered (`METERED_DOMAIN` / `METERED_API_KEY`)
+or a static server (`TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`).
+
+**Calls between different networks need TURN.** Without it they may never leave "Connecting…". The client fetches
+fresh credentials for every call, retries the connection (ICE restart) after 12 s, and gives up after 30 s with an
+explanation. `CALL_FORCE_RELAY=true` forces all media through TURN, which is useful to verify the relay works.
 
 **Browser requirements:** camera/microphone access only works on `https://` or `http://localhost`.

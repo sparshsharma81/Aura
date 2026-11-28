@@ -1,73 +1,131 @@
 import sharp from 'sharp';
 
-const NEKOS_API = 'https://nekos.best/api/v2/neko';
-// Only files from this folder can be proxied (prevents using the proxy to fetch arbitrary URLs).
-const NEKOS_IMAGE_BASE = 'https://nekos.best/api/v2/neko/';
-const IMAGE_ID = /^[0-9a-f-]{36}\.(png|jpe?g|gif|webp)$/i;
-const SIZES = { thumb: 640, full: 1440 };
-// nekos.best rejects custom User-Agent strings, so keep Node's default one.
-const UPSTREAM_HEADERS = { Accept: 'image/*' };
+/**
+ * Explore gallery.
+ *
+ * Images come from public anime-art APIs. Some of them (behind Cloudflare) can refuse requests
+ * from cloud servers such as Render, so there are two providers: if one fails the other is used,
+ * and the one that works is remembered. Images are proxied and resized by this server, so they
+ * load from our own site and only for users who unlocked Explore.
+ */
 
-/** Small in-memory cache of resized images: key -> { buffer, at }. */
+const REQUEST_TIMEOUT_MS = 8000;
+// Keep Node's default User-Agent: some providers reject custom ones.
+const JSON_HEADERS = { Accept: 'application/json' };
+const IMAGE_HEADERS = { Accept: 'image/*' };
+
+/** Hosts the image proxy may fetch from (prevents using it to fetch arbitrary URLs). */
+const ALLOWED_IMAGE_HOSTS = new Set(['nekos.best', 'cdn.nekosia.cat']);
+
+const providers = [
+  {
+    name: 'nekos.best',
+    async fetch(amount) {
+      const res = await fetch(`https://nekos.best/api/v2/neko?amount=${amount}`, {
+        headers: JSON_HEADERS,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      return (data.results || []).map((r) => ({
+        imageUrl: r.url,
+        artistName: r.artist_name,
+        artistUrl: r.artist_href,
+        sourceUrl: r.source_url,
+      }));
+    },
+  },
+  {
+    name: 'nekosia.cat',
+    async fetch(amount) {
+      const res = await fetch(`https://api.nekosia.cat/api/v1/images/catgirl?count=${amount}`, {
+        headers: JSON_HEADERS,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      return (data.images || []).map((img) => ({
+        imageUrl: img.image?.compressed?.url || img.image?.original?.url,
+        artistName: img.attribution?.artist?.username,
+        artistUrl: img.attribution?.artist?.profile,
+        sourceUrl: img.source?.url,
+      }));
+    },
+  },
+];
+
+let preferred = 0; // index of the provider that worked last
+
+// Image ids are the base64url-encoded source URL (validated against the host allow-list).
+const encodeId = (url) => Buffer.from(url).toString('base64url');
+const decodeId = (id) => {
+  if (!/^[A-Za-z0-9_-]{10,600}$/.test(id)) return null;
+  try {
+    const url = new URL(Buffer.from(id, 'base64url').toString());
+    return url.protocol === 'https:' && ALLOWED_IMAGE_HOSTS.has(url.hostname) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+};
+
+/** GET /api/v1/explore?amount=9 — gallery items (image URLs point at our proxy). */
+export const getExploreImages = async (req, res) => {
+  const amount = Math.min(Math.max(Number.parseInt(req.query.amount, 10) || 9, 1), 20);
+  const order = [preferred, ...providers.map((_, i) => i).filter((i) => i !== preferred)];
+  const failures = [];
+
+  for (const index of order) {
+    const provider = providers[index];
+    try {
+      const items = (await provider.fetch(amount)).filter((item) => decodeId(encodeId(item.imageUrl || '')));
+      if (items.length === 0) throw new Error('no images in response');
+      preferred = index;
+      const results = items.map((item) => {
+        const id = encodeId(item.imageUrl);
+        return {
+          id,
+          url: `/api/v1/explore/image/${id}`,
+          fullUrl: `/api/v1/explore/image/${id}?size=full`,
+          artistName: item.artistName,
+          artistUrl: item.artistUrl,
+          sourceUrl: item.sourceUrl,
+        };
+      });
+      return res.status(200).json({ success: true, provider: provider.name, results });
+    } catch (error) {
+      failures.push(`${provider.name}: ${error.message}`);
+    }
+  }
+
+  // Visible in the server logs (e.g. Render › Logs) to diagnose blocked providers.
+  console.error('[explore] All image providers failed:', failures.join(' | '));
+  return res.status(502).json({
+    success: false,
+    message: 'The image services are not responding right now. Please try again in a moment.',
+  });
+};
+
+// ---- Image proxy -----------------------------------------------------------------------------
+
+const SIZES = { thumb: 640, full: 1440 };
+const MAX_PARALLEL_DOWNLOADS = 6;
+const DOWNLOAD_TIMEOUT_MS = 30000;
+
+/** Resized images: key -> { buffer, at }. */
 const cache = new Map();
 const CACHE_LIMIT = 150;
 const CACHE_TTL_MS = 60 * 60 * 1000;
-
 const remember = (key, buffer) => {
   if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value);
   cache.set(key, { buffer, at: Date.now() });
 };
 
-/**
- * GET /api/v1/explore?amount=9 — Explore gallery items.
- * Image URLs point at our own proxy, so pictures load from this site (no third-party
- * blocking / hotlink protection) and only for users who unlocked Explore.
- */
-export const getExploreImages = async (req, res) => {
-  const amount = Math.min(Math.max(Number.parseInt(req.query.amount, 10) || 9, 1), 20);
-
-  let response;
-  try {
-    response = await fetch(`${NEKOS_API}?amount=${amount}`, {
-      headers: { ...UPSTREAM_HEADERS, Accept: 'application/json' },
-      signal: AbortSignal.timeout(8000),
-    });
-  } catch {
-    return res.status(502).json({ success: false, message: 'Could not load images. Please try again.' });
-  }
-  if (!response.ok) {
-    return res.status(502).json({ success: false, message: 'Image service is unavailable right now.' });
-  }
-
-  const data = await response.json();
-  const results = (data.results || [])
-    .map(({ url, artist_name, artist_href, source_url, dimensions }) => {
-      const id = String(url || '').startsWith(NEKOS_IMAGE_BASE) ? url.slice(NEKOS_IMAGE_BASE.length) : '';
-      if (!IMAGE_ID.test(id)) return null;
-      return {
-        id,
-        url: `/api/v1/explore/image/${id}`,
-        fullUrl: `/api/v1/explore/image/${id}?size=full`,
-        width: dimensions?.width,
-        height: dimensions?.height,
-        artistName: artist_name,
-        artistUrl: artist_href,
-        sourceUrl: source_url,
-      };
-    })
-    .filter(Boolean);
-
-  return res.status(200).json({ success: true, results });
-};
-
-// Originals are large (1–5 MB PNGs). Download at most a few at a time so the first tiles
-// arrive quickly, share in-flight downloads, and keep recent originals for the full-size view.
-const MAX_PARALLEL_DOWNLOADS = 6;
-const DOWNLOAD_TIMEOUT_MS = 30000;
+// Originals can be several MB. Download a few at a time so the first tiles arrive quickly,
+// share in-flight downloads, and keep recent originals for the full-size view.
 let activeDownloads = 0;
 const waiting = [];
-const inFlight = new Map(); // id -> Promise<Buffer>
-const originals = new Map(); // id -> { buffer, at } (small: only for opening an image large)
+const inFlight = new Map();
+const originals = new Map();
 
 const withDownloadSlot = async (task) => {
   if (activeDownloads >= MAX_PARALLEL_DOWNLOADS) await new Promise((resolve) => waiting.push(resolve));
@@ -80,33 +138,33 @@ const withDownloadSlot = async (task) => {
   }
 };
 
-const downloadOriginal = (id) => {
-  const recent = originals.get(id);
+const downloadOriginal = (url) => {
+  const recent = originals.get(url);
   if (recent && Date.now() - recent.at < 10 * 60 * 1000) return Promise.resolve(recent.buffer);
-  if (inFlight.has(id)) return inFlight.get(id);
+  if (inFlight.has(url)) return inFlight.get(url);
 
   const promise = withDownloadSlot(async () => {
-    const upstream = await fetch(`${NEKOS_IMAGE_BASE}${id}`, {
-      headers: UPSTREAM_HEADERS,
+    const upstream = await fetch(url, {
+      headers: IMAGE_HEADERS,
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
-    if (!upstream.ok) throw Object.assign(new Error('upstream'), { status: upstream.status });
+    if (!upstream.ok) throw Object.assign(new Error(`HTTP ${upstream.status}`), { status: upstream.status });
     const buffer = Buffer.from(await upstream.arrayBuffer());
     if (originals.size >= 30) originals.delete(originals.keys().next().value);
-    originals.set(id, { buffer, at: Date.now() });
+    originals.set(url, { buffer, at: Date.now() });
     return buffer;
-  }).finally(() => inFlight.delete(id));
+  }).finally(() => inFlight.delete(url));
 
-  inFlight.set(id, promise);
+  inFlight.set(url, promise);
   return promise;
 };
 
 /** GET /api/v1/explore/image/:id?size=thumb|full — resized WebP served from this site. */
 export const getExploreImage = async (req, res) => {
-  const { id } = req.params;
-  if (!IMAGE_ID.test(id)) return res.status(400).json({ success: false, message: 'Invalid image' });
+  const url = decodeId(req.params.id);
+  if (!url) return res.status(400).json({ success: false, message: 'Invalid image' });
   const size = req.query.size === 'full' ? 'full' : 'thumb';
-  const key = `${id}:${size}`;
+  const key = `${url}:${size}`;
 
   const send = (buffer) =>
     res
@@ -124,8 +182,9 @@ export const getExploreImage = async (req, res) => {
 
   let original;
   try {
-    original = await downloadOriginal(id);
+    original = await downloadOriginal(url);
   } catch (error) {
+    console.error(`[explore] Image download failed (${new URL(url).hostname}): ${error.message}`);
     return res
       .status(error.status === 404 ? 404 : 502)
       .json({ success: false, message: 'Could not load the image' });

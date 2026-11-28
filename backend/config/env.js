@@ -44,6 +44,13 @@ const config = Object.freeze({
       .filter(Boolean),
     username: process.env.TURN_USERNAME || '',
     credential: process.env.TURN_CREDENTIAL || '',
+    // Managed TURN providers that issue short-lived credentials (recommended; both have free tiers).
+    meteredDomain: process.env.METERED_DOMAIN || '', // e.g. "yourapp.metered.live"
+    meteredApiKey: process.env.METERED_API_KEY || '',
+    cloudflareKeyId: process.env.CLOUDFLARE_TURN_KEY_ID || '',
+    cloudflareApiToken: process.env.CLOUDFLARE_TURN_API_TOKEN || '',
+    // Debug/testing: force every call through TURN (proves the relay works).
+    forceRelay: process.env.CALL_FORCE_RELAY === 'true',
   },
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME,

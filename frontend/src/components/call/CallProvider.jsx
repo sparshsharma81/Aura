@@ -10,6 +10,11 @@ import { playIncomingRingtone, playRingbackTone } from '@/lib/ringtone';
 import CallScreen from './CallScreen';
 
 const RING_TIMEOUT_MS = 30000;
+// How long "Connecting…" may last before we retry (ICE restart), and before we give up.
+const CONNECT_RETRY_MS = 12000;
+const CONNECT_GIVE_UP_MS = 30000;
+const NETWORK_HELP =
+  "Couldn't connect: your networks block direct calls. The site needs a TURN relay server (see README › Calls).";
 const FALLBACK_ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
 
 const newCallId = () =>
@@ -57,7 +62,8 @@ const CallProvider = ({ children }) => {
   const pendingCandidatesRef = useRef([]);
   const stopToneRef = useRef(null);
   const ringTimerRef = useRef(null);
-  const iceServersRef = useRef(null);
+  const connectTimersRef = useRef([]);
+  const restartedRef = useRef(false);
   const socketRef = useRef(socket);
   socketRef.current = socket;
 
@@ -78,6 +84,9 @@ const CallProvider = ({ children }) => {
     (message) => {
       stopTone();
       clearTimeout(ringTimerRef.current);
+      connectTimersRef.current.forEach(clearTimeout);
+      connectTimersRef.current = [];
+      restartedRef.current = false;
       if (pcRef.current) {
         pcRef.current.ontrack = null;
         pcRef.current.onicecandidate = null;
@@ -98,20 +107,62 @@ const CallProvider = ({ children }) => {
     [updateCall],
   );
 
-  const loadIceServers = async () => {
-    if (iceServersRef.current) return iceServersRef.current;
+  /** ICE config for one call. Fetched per call because TURN credentials expire. */
+  const loadIceConfig = async () => {
     try {
       const res = await axios.get(`${API_URL}/api/v1/call/ice-servers`, { withCredentials: true });
-      iceServersRef.current = res.data.iceServers?.length ? res.data.iceServers : FALLBACK_ICE_SERVERS;
+      return {
+        iceServers: res.data.iceServers?.length ? res.data.iceServers : FALLBACK_ICE_SERVERS,
+        iceTransportPolicy: res.data.iceTransportPolicy === 'relay' ? 'relay' : 'all',
+      };
     } catch {
-      iceServersRef.current = FALLBACK_ICE_SERVERS;
+      return { iceServers: FALLBACK_ICE_SERVERS, iceTransportPolicy: 'all' };
     }
-    return iceServersRef.current;
+  };
+
+  /**
+   * Caller-side ICE restart: gathers fresh network paths (e.g. after Wi-Fi changes or a slow
+   * relay) and renegotiates. The callee simply answers the new offer.
+   */
+  const restartIce = async () => {
+    const pc = pcRef.current;
+    const current = callRef.current;
+    if (!pc || !current || current.direction !== 'outgoing' || pc.signalingState === 'closed') return;
+    restartedRef.current = true;
+    try {
+      pc.restartIce?.();
+      const offer = await pc.createOffer({ iceRestart: true });
+      await pc.setLocalDescription(offer);
+      emit('call:signal', {
+        to: current.peer._id,
+        callId: current.callId,
+        data: { sdp: pc.localDescription },
+      });
+    } catch (error) {
+      console.warn('ICE restart failed', error);
+    }
+  };
+
+  const giveUp = (message = NETWORK_HELP) => {
+    const current = callRef.current;
+    if (!current) return;
+    emit('call:end', { to: current.peer._id, callId: current.callId, reason: 'failed' });
+    cleanup(message);
+  };
+
+  /** While "Connecting…": retry once, then end the call with an explanation. */
+  const watchConnection = () => {
+    connectTimersRef.current.forEach(clearTimeout);
+    const stillConnecting = () => callRef.current && callRef.current.status !== 'connected';
+    connectTimersRef.current = [
+      setTimeout(() => stillConnecting() && restartIce(), CONNECT_RETRY_MS),
+      setTimeout(() => stillConnecting() && giveUp(), CONNECT_GIVE_UP_MS),
+    ];
   };
 
   const createPeerConnection = async () => {
     const current = callRef.current;
-    const pc = new RTCPeerConnection({ iceServers: await loadIceServers() });
+    const pc = new RTCPeerConnection(await loadIceConfig());
     pcRef.current = pc;
 
     localStreamRef.current?.getTracks().forEach((track) => pc.addTrack(track, localStreamRef.current));
@@ -130,15 +181,27 @@ const CallProvider = ({ children }) => {
     };
     pc.onconnectionstatechange = () => {
       if (pc !== pcRef.current) return;
-      if (pc.connectionState === 'connected') {
+      const state = pc.connectionState;
+      if (state === 'connected') {
+        connectTimersRef.current.forEach(clearTimeout);
+        connectTimersRef.current = [];
+        restartedRef.current = false;
         updateCall((c) =>
-          c && c.status !== 'connected' ? { ...c, status: 'connected', startedAt: Date.now() } : c,
+          c ? { ...c, status: 'connected', reconnecting: false, startedAt: c.startedAt || Date.now() } : c,
         );
-      } else if (pc.connectionState === 'failed') {
-        emit('call:end', { to: current.peer._id, callId: current.callId, reason: 'failed' });
-        cleanup('Call failed: could not connect to the other person.');
+      } else if (state === 'disconnected') {
+        // Often temporary (network switch). Show "Reconnecting…" and try an ICE restart.
+        updateCall((c) => (c && c.status === 'connected' ? { ...c, reconnecting: true } : c));
+        connectTimersRef.current.push(
+          setTimeout(() => pc === pcRef.current && pc.connectionState !== 'connected' && restartIce(), 3000),
+        );
+      } else if (state === 'failed') {
+        if (current.direction === 'outgoing' && !restartedRef.current) restartIce();
+        else if (current.direction === 'outgoing') giveUp();
+        // The callee waits for the caller's restart (or the caller's hang-up).
       }
     };
+    watchConnection();
     return pc;
   };
 
@@ -325,6 +388,8 @@ const CallProvider = ({ children }) => {
       if (!isCurrent(callId)) return;
       const { status, peer, type } = callRef.current;
       if (status === 'ringing') cleanup(`Missed ${type} call from ${peer.username}.`);
+      else if (reason === 'failed')
+        cleanup(NETWORK_HELP); // the other side couldn't connect either
       else cleanup(reason === 'disconnected' ? 'Call ended: connection lost.' : 'Call ended.');
     };
     const onHandledElsewhere = ({ callId }) => isCurrent(callId) && cleanup();

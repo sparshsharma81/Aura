@@ -105,7 +105,7 @@ const CallScreen = () => {
               <RoundButton
                 onClick={acceptCall}
                 label="Accept"
-                className="bg-green-600 hover:bg-green-700 animate-bounce"
+                className="bg-green-600 hover:bg-green-700 ring-4 ring-green-500/40 animate-pulse"
               >
                 {isVideo ? <Video /> : <Phone />}
               </RoundButton>
@@ -122,6 +122,8 @@ const CallScreen = () => {
       'Calling…'
     ) : status === 'connecting' ? (
       'Connecting…'
+    ) : call.reconnecting ? (
+      'Reconnecting…'
     ) : (
       <CallTimer startedAt={startedAt} />
     );

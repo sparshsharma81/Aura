@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { io } from 'socket.io-client';
+import { toast } from 'sonner';
 
 import { API_URL } from '@/lib/config';
 
@@ -60,6 +61,29 @@ function App() {
   const { socket } = useSelector((store) => store.socketio);
   const dispatch = useDispatch();
   useChatSocket();
+
+  // One browser = one login cookie. If another tab signs in as a different account, this tab
+  // would silently act as that account (e.g. calling yourself). Detect it and reload as the new user.
+  useEffect(() => {
+    const onStorage = (event) => {
+      if (event.key !== 'persist:root' || !event.newValue) return;
+      try {
+        const otherUser = JSON.parse(JSON.parse(event.newValue).auth || '{}').user;
+        if (String(otherUser?._id || '') === String(userId || '')) return;
+        toast.warning(
+          otherUser
+            ? `This browser is now signed in as @${otherUser.username}. To use two accounts at once, open the second one in a private/incognito window or another browser.`
+            : 'You were signed out in another tab.',
+          { duration: 6000 },
+        );
+        setTimeout(() => window.location.reload(), 2500);
+      } catch {
+        // ignore malformed storage
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [userId]);
 
   // Connect once per login (not on every profile/follow change, which used to drop messages).
   useEffect(() => {

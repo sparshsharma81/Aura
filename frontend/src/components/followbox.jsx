@@ -19,7 +19,7 @@ const FollowBox = ({ user, isFollowing, onFollowToggle, showFollowButton = true 
       </div>
       {showFollowButton && (
         <button
-          onClick={() => onFollowToggle(user._id)}
+          onClick={() => onFollowToggle(user._id, user.username)}
           className={`px-3 py-1 text-xs rounded font-semibold transition ${
             isFollowing
               ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'

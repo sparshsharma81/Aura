@@ -1,22 +1,35 @@
-import mongoose from "mongoose";
-const postSchema = new mongoose.Schema({
-    caption:{type:String, default:""},
-    //instagram pr post upload karte waqt caption optional hota hai
+import mongoose from 'mongoose';
 
-    image:{type:String, required:true},
-    //image is required..agr image nhi di to post nhi hoga
+const { ObjectId } = mongoose.Schema.Types;
 
-    author:{type:mongoose.Schema.Types.ObjectId, ref:'User', required:true},
-    //ye author field user model ko refer kr rha hai
-    //jab post create karega..to batayege konse user ne create kara hai use
+const mediaSchema = new mongoose.Schema(
+  {
+    type: { type: String, enum: ['image', 'video'], required: true },
+    url: { type: String, required: true },
+    // Thumbnail for videos (also used in grids).
+    poster: { type: String, default: '' },
+  },
+  { _id: false },
+);
 
-    likes:[{type:mongoose.Schema.Types.ObjectId, ref:'User'}],
-    //like krne wala user hi hoga 
+const postSchema = new mongoose.Schema(
+  {
+    caption: { type: String, default: '', maxlength: 2200 },
+    // Cover image (first photo, or the video thumbnail). Kept for grids and older clients.
+    image: { type: String, required: true },
+    // All photos/videos of the post (carousel). Older posts only have `image`.
+    media: { type: [mediaSchema], default: [] },
+    hashtags: [{ type: String, lowercase: true }],
+    author: { type: ObjectId, ref: 'User', required: true },
+    likes: [{ type: ObjectId, ref: 'User' }],
+    comments: [{ type: ObjectId, ref: 'Comment' }],
+    editedAt: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
 
-    comments:[{type:mongoose.Schema.Types.ObjectId, ref:'Comment'}]
-    //we will create another model of comment..so the relation is with comment model
-    //basically comment me bhi proper ye hota hai kisne comment kiya...
+postSchema.index({ author: 1, createdAt: -1 });
+postSchema.index({ createdAt: -1, _id: -1 });
+postSchema.index({ hashtags: 1, createdAt: -1 });
 
-
-   }, { timestamps: true })
-   export const Post = mongoose.model("Post", postSchema);
+export const Post = mongoose.model('Post', postSchema);

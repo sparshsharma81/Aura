@@ -1,29 +1,23 @@
-import { createSlice } from "@reduxjs/toolkit";
+import { createSlice } from '@reduxjs/toolkit';
 
+/** Real-time notification state (the list itself lives on the Notifications page). */
 const rtnSlice = createSlice({
-    name:'realTimeNotification',
-    initialState:{
-        likeNotification:[],
-        messageNotifications:[],
+  name: 'realTimeNotification',
+  initialState: {
+    unreadCount: 0,
+    // Bumped on every live notification so an open Notifications page can refresh.
+    lastReceivedAt: 0,
+  },
+  reducers: {
+    setUnreadCount: (state, action) => {
+      state.unreadCount = Math.max(0, Number(action.payload) || 0);
     },
-    reducers:{
-        setLikeNotification:(state,action)=>{
-            if(action.payload.type === 'like'){
-                state.likeNotification.push(action.payload);
-            }else if(action.payload.type === 'dislike'){
-                state.likeNotification = state.likeNotification.filter((item)=> item.userId !== action.payload.userId);
-            }
-        },
-        clearLikeNotifications:(state)=>{
-            state.likeNotification = [];
-        },
-        addMessageNotification:(state, action)=>{
-            state.messageNotifications.push(action.payload);
-        },
-        clearMessageNotifications:(state)=>{
-            state.messageNotifications = [];
-        }
-    }
+    notificationReceived: (state) => {
+      state.unreadCount += 1;
+      state.lastReceivedAt = Date.now();
+    },
+  },
 });
-export const {setLikeNotification, clearLikeNotifications, addMessageNotification, clearMessageNotifications} = rtnSlice.actions;
+
+export const { setUnreadCount, notificationReceived } = rtnSlice.actions;
 export default rtnSlice.reducer;

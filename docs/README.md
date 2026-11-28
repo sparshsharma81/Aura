@@ -1,37 +1,27 @@
-Aura docs — Components index
+# Aura documentation
 
-This `docs/` folder contains beginner-friendly explanations for the main components of the Aura project. Each file explains what the component does, how it behaves from a user's perspective, step-by-step flows for beginners, common issues, testing steps, and where to read next.
+| Document                                  | Contents                                              |
+| ----------------------------------------- | ----------------------------------------------------- |
+| [API reference](api.md)                   | Every REST endpoint, its parameters and responses     |
+| [Real-time events](realtime.md)           | Socket.IO authentication, presence and event payloads |
+| [Component notes](notes/components/)      | Plain-language walkthroughs of each React component   |
+| [Line-by-line notes](notes/line-by-line/) | Annotated explanations of the frontend source files   |
 
-Available component docs (completed so far)
-- components/commentDialog.txt — detailed explanation of the comments dialog (animations, navigation)
-- components/post.txt
-- components/comment.txt
-- components/posts.txt
-- components/feed.txt
-- components/home.txt
-- components/createPost.txt
-- components/profile.txt
-- components/editProfile.txt
-- components/signup.txt
-- components/login.txt
-- components/mainLayout.txt
-- components/messages.txt
-- components/chatPage.txt
-- components/leftSideBar.txt
-- components/rightSideBar.txt
-- components/suggestedBox.txt
-- components/explore.txt
-- components/searchBox.txt
-- components/protectedRoutes.txt
-- components/notificationToast.txt
-- components/followListDialog.txt
+## Diagrams
 
-Next steps / remaining batches
-- Batch 3 completed (Messaging & Sidebars)
-- Batch 4 remaining: deeper utility components & routing helpers
+| Diagram                            |                                           |
+| ---------------------------------- | ----------------------------------------- |
+| High-level architecture            | ![](diagrams/high-level-architecture.png) |
+| Context diagram                    | ![](diagrams/context-diagram.png)         |
+| Backend services (API + real-time) | ![](diagrams/backend-services.png)        |
+| Frontend components & state        | ![](diagrams/frontend-components.png)     |
+| Class diagram                      | ![](diagrams/class-diagram.png)           |
+| Database design                    | ![](diagrams/database-design.png)         |
+| Sequence: live chat                | ![](diagrams/sequence-live-chat.png)      |
+| Sequence: post & comments          | ![](diagrams/sequence-post-comments.png)  |
 
-How to use these docs
-- Open the file for the component you want to understand (e.g., `docs/components/post.txt`).
-- Follow the "How to test" steps if you want to verify behavior locally.
+## Presentations
 
-Want these converted to Markdown or added to the project README? Reply with your preference and I can convert or add links to the repository README.
+- [Full-stack overview (PPTX)](assets/presentations/aura-full-stack.pptx)
+- [Frontend deep dive (PPTX)](assets/presentations/aura-frontend.pptx)
+- [Backend deep dive (PDF)](assets/presentations/aura-backend.pdf)

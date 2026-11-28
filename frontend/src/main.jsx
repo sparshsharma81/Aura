@@ -1,23 +1,28 @@
-import React from 'react'
-import ReactDOM from 'react-dom/client'
-import App from './App.jsx'
-import './index.css'
-import { Toaster } from './components/ui/sonner.jsx'
-import { Provider } from 'react-redux'
-import store from './redux/store.js'
-import { PersistGate } from 'redux-persist/integration/react'
-import { persistStore } from 'redux-persist'
-import { BrowserRouter } from 'react-router-dom'
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { Provider } from 'react-redux';
+import { persistStore } from 'redux-persist';
+import { PersistGate } from 'redux-persist/integration/react';
 
-let persistor = persistStore(store)
+import App from './App.jsx';
+import SecurityCodeProvider from './components/SecurityCodeProvider.jsx';
+import { Toaster } from './components/ui/sonner.jsx';
+import './index.css';
+import { setupApiInterceptors } from './lib/api.js';
+import store from './redux/store.js';
+
+setupApiInterceptors(store);
+const persistor = persistStore(store);
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <Provider store={store}>
       <PersistGate loading={null} persistor={persistor}>
+        <SecurityCodeProvider>
           <App />
-          <Toaster />
+        </SecurityCodeProvider>
+        <Toaster position="top-center" />
       </PersistGate>
     </Provider>
   </React.StrictMode>,
-)
+);

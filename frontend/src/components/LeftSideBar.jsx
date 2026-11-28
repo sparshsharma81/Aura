@@ -1,201 +1,167 @@
-import { Heart, Home, LogOut, MessageCircle, PlusSquare, Search, TrendingUp } from 'lucide-react'
-import React, { useState } from 'react'
-import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar'
-import { toast } from 'sonner'
-import axios from 'axios'
-import { useNavigate } from 'react-router-dom'
-import { useDispatch, useSelector } from 'react-redux'
-import { setAuthUser } from '@/redux/authSlice'
-import CreatePost from './CreatePost'
-import { setPosts, setSelectedPost } from '@/redux/postSlice'
-import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
-import { Button } from './ui/button'
-import { Dialog, DialogContent } from './ui/dialog';
+import axios from 'axios';
+import { Heart, Home, LogOut, MessageCircle, PlusSquare, Search, TrendingUp } from 'lucide-react';
+import { useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+
+import { getErrorMessage } from '@/lib/api';
+import { API_URL } from '@/lib/config';
+import { setAuthUser, setSelectedUser } from '@/redux/authSlice';
+import { setConversations, setMessages } from '@/redux/chatSlice';
+import { setPosts, setSelectedPost } from '@/redux/postSlice';
+import { setUnreadCount } from '@/redux/rtnSlice';
+
+import CreatePost from './CreatePost';
 import SearchBox from './SearchBox';
-import { clearLikeNotifications, clearMessageNotifications } from '@/redux/rtnSlice';
-// import Explore from './components/explore'; // Adjust path if needed
+import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
+import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 
+const Badge = ({ count, className = '' }) =>
+  count > 0 ? (
+    <span
+      className={`absolute h-[18px] min-w-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center border-2 border-white ${className}`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  ) : null;
+
+/**
+ * Navigation. Phones: top bar + bottom tab bar. Tablets: icon rail. Desktop: full sidebar.
+ */
 const LeftSidebar = () => {
-    const navigate = useNavigate();
-    const { user } = useSelector(store => store.auth);
-    const { likeNotification = [], messageNotification = [] } = useSelector(store => store.realTimeNotification);
-    const dispatch = useDispatch();
-    const [open, setOpen] = useState(false);
-    const [searchOpen, setSearchOpen] = useState(false);
-    const [notificationOpen, setNotificationOpen] = useState(false);
-    const [messagePopoverOpen, setMessagePopoverOpen] = useState(false);
-    const url = import.meta.env.VITE_URL || 'http://localhost:5000';
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const dispatch = useDispatch();
+  const { user } = useSelector((store) => store.auth);
+  const { unreadCount } = useSelector((store) => store.realTimeNotification);
+  const { conversations = [] } = useSelector((store) => store.chat);
+  const unreadMessages = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
-    const logoutHandler = async () => {
-        try {
-            const res = await axios.get(`${url}/api/v1/user/logout`, { withCredentials: true });
-            if (res.data.success) {
-                dispatch(setAuthUser(null));
-                dispatch(setSelectedPost(null));
-                dispatch(setPosts([]));
-                navigate("/login");
-                toast.success(res.data.message);
-            }
-        } catch (error) {
-            toast.error(error.response.data.message);
-        }
+  const logout = async () => {
+    try {
+      const res = await axios.get(`${API_URL}/api/v1/user/logout`, { withCredentials: true });
+      if (res.data.success) {
+        dispatch(setAuthUser(null));
+        dispatch(setSelectedPost(null));
+        dispatch(setPosts([]));
+        dispatch(setConversations([]));
+        dispatch(setMessages([]));
+        dispatch(setSelectedUser(null));
+        dispatch(setUnreadCount(0));
+        navigate('/login');
+        toast.success(res.data.message);
+      }
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Logout failed'));
     }
+  };
 
-    const sidebarHandler = (textType) => {
-        if (textType === 'Logout') {
-            logoutHandler();
-        } else if (textType === "Create") {
-            setOpen(true);
-        } else if (textType === "Profile") {
-            navigate(`/profile/${user?._id}`);
-        } else if (textType === "Home") {
-            navigate("/");
-        }
-        else if( textType === "Explore"){
-            navigate("/explore");
-        
-        } else if (textType === 'Messages') {
-            navigate("/chat");
-        } else if (textType === 'Search') {
-            setSearchOpen(true); // Open the modal
-        }
-    }
+  const avatar = (
+    <Avatar className="w-6 h-6">
+      <AvatarImage src={user?.profilePicture} alt="" className="object-cover" />
+      <AvatarFallback>
+        <img src="/profile.jpeg" alt="" className="w-full h-full object-cover" />
+      </AvatarFallback>
+    </Avatar>
+  );
 
-    const sidebarItems = [
-        { icon: <Home />, text: "Home" },
-        { icon: <Search />, text: "Search" },
-        { icon: <TrendingUp />, text: "Explore" },
-        { icon: <MessageCircle />, text: "Messages" },
-        { icon: <Heart />, text: "Notifications" },
-        { icon: <PlusSquare />, text: "Create" },
-        {
-            icon: (
-                <Avatar className='w-6 h-6'>
-                    <AvatarImage src={user?.profilePicture} alt="@shadcn" />
-                    <AvatarFallback>  <img src={user?.profilePicture || '/profile.jpeg'} alt="default" className="w-full h-full object-cover" /></AvatarFallback>
-                </Avatar>
-            ),
-            text: "Profile"
-        },
-        { icon: <LogOut />, text: "Logout" },
-    ]
-    return (
-        <div className='fixed top-0 z-10 left-0 px-4 border-r border-gray-300 w-[16%] h-screen'>
-            <div className='flex flex-col'>
-                <img src="/Aura1.png" alt="Aura Logo" className="w-40 h-30 mx-auto mb-2" />
-                <h1 className='my-8 pl-3 font-bold text-xl'>Aura++</h1>
-                <div>
-                    {
-                        sidebarItems.map((item, index) => {
-                            if (item.text === "Notifications") {
-                                return (
-                                    <Popover open={notificationOpen} onOpenChange={(open)=>{ setNotificationOpen(open); if(open===true){ dispatch(clearLikeNotifications()); } }} key={index}>
-                                        <PopoverTrigger asChild>
-                                            <div
-                                                onClick={() => setNotificationOpen(true)}
-                                                className='flex items-center gap-3 relative hover:bg-gray-100 cursor-pointer rounded-lg p-3 my-3'
-                                            >
-                                                {item.icon}
-                                                <span>{item.text}</span>
-                                                <Button
-                                                    size='icon'
-                                                    className={`rounded-full h-5 w-5 absolute bottom-6 left-6 ${likeNotification.length > 0 ? 'bg-red-600 hover:bg-red-600' : 'bg-gray-300 hover:bg-gray-300 text-gray-700'}`}
-                                                >
-                                                    {likeNotification.length}
-                                                </Button>
-                                            </div>
-                                        </PopoverTrigger>
-                                        <PopoverContent className="w-72">
-                                            <div className='max-h-80 overflow-y-auto'>
-                                                {likeNotification.length === 0 ? (
-                                                    <p className='text-sm text-gray-500'>No new notifications</p>
-                                                ) : (
-                                                    likeNotification.map((notification, idx) => (
-                                                        <div key={`${notification.userId || 'u'}-${notification.postId || 'p'}-${idx}`} className='flex items-center gap-2 my-2'>
-                                                            <Avatar>
-                                                                <AvatarImage src={notification.userDetails?.profilePicture || undefined} />
-                                                                <AvatarFallback>
-                                                                    <img src='/profile.jpeg' alt="default" className="w-full h-full object-cover" />
-                                                                </AvatarFallback>
-                                                            </Avatar>
-                                                            <p className='text-sm'><span className='font-bold'>{notification.userDetails?.username}</span> liked your post</p>
-                                                        </div>
-                                                    ))
-                                                )}
-                                            </div>
-                                        </PopoverContent>
-                                    </Popover>
-                                );
-                            }
+  const items = [
+    { key: 'Home', icon: <Home />, to: '/' },
+    { key: 'Search', icon: <Search />, action: () => setSearchOpen(true) },
+    { key: 'Explore', icon: <TrendingUp />, to: '/explore' },
+    { key: 'Messages', icon: <MessageCircle />, to: '/chat', badge: unreadMessages },
+    { key: 'Notifications', icon: <Heart />, to: '/notifications', badge: unreadCount },
+    { key: 'Create', icon: <PlusSquare />, action: () => setCreateOpen(true) },
+    { key: 'Profile', icon: avatar, to: `/profile/${user?._id}` },
+    { key: 'Logout', icon: <LogOut />, action: logout },
+  ];
 
-                            // Message popover
-                            if (item.text === "Messages") {
-                                return (
-                                    <Popover open={messagePopoverOpen} onOpenChange={(open)=>{ setMessagePopoverOpen(open); if(open===true){ dispatch(clearMessageNotifications()); } }} key={index}>
-                                        <PopoverTrigger asChild>
-                                            <div
-                                                onMouseEnter={() => setMessagePopoverOpen(true)}
-                                                onMouseLeave={() => setMessagePopoverOpen(false)}
-                                                onClick={() => sidebarHandler(item.text)}
-                                                className='flex items-center gap-3 relative hover:bg-gray-100 cursor-pointer rounded-lg p-3 my-3'
-                                            >
-                                                {item.icon}
-                                                <span>{item.text}</span>
-                                                <Button
-                                                    size='icon'
-                                                    className={`rounded-full h-5 w-5 absolute bottom-6 left-6 ${messageNotification.length > 0 ? 'bg-blue-600 hover:bg-blue-600' : 'bg-gray-300 hover:bg-gray-300 text-gray-700'}`}
-                                                >
-                                                    {messageNotification.length}
-                                                </Button>
-                                            </div>
-                                        </PopoverTrigger>
-                                        <PopoverContent className="w-72">
-                                            <div className='max-h-80 overflow-y-auto'>
-                                                {messageNotification.length === 0 ? (
-                                                    <p className='text-sm text-gray-500'>No new messages</p>
-                                                ) : (
-                                                    messageNotification.map((msg, idx) => (
-                                                        <div key={`${msg.userId || 'u'}-${idx}`} className='flex items-center gap-2 my-2'>
-                                                            <Avatar>
-                                                                <AvatarImage src={msg.userDetails?.profilePicture || '/profile.jpeg'} />
-                                                                <AvatarFallback>
-                                                                    <img src='/profile.jpeg' alt="default" className="w-full h-full object-cover" />
-                                                                </AvatarFallback>
-                                                            </Avatar>
-                                                            <p className='text-sm'><span className='font-bold'>{msg.userDetails?.username}</span> sent you a message</p>
-                                                        </div>
-                                                    ))
-                                                )}
-                                            </div>
-                                        </PopoverContent>
-                                    </Popover>
-                                );
-                            }
+  const isActive = (item) =>
+    Boolean(item.to) &&
+    (item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`));
+  const activate = (item) => (item.action ? item.action() : navigate(item.to));
+  const mobileTabs = ['Home', 'Search', 'Explore', 'Create', 'Messages', 'Profile'].map((key) =>
+    items.find((item) => item.key === key),
+  );
+  const notifications = items.find((item) => item.key === 'Notifications');
 
-                            return (
-                                <div onClick={() => sidebarHandler(item.text)} key={index} className='flex items-center gap-3 relative hover:bg-gray-100 cursor-pointer rounded-lg p-3 my-3'>
-                                    {item.icon}
-                                    <span>{item.text}</span>
-                                </div>
-                            )
-                        })
-                    }
-                </div>
-            </div>
-            <CreatePost open={open} setOpen={setOpen} />
+  return (
+    <>
+      {/* Tablet: icon rail · Desktop: full sidebar */}
+      <aside className="hidden md:flex fixed top-0 left-0 z-20 h-screen flex-col bg-white border-r border-gray-300 px-3 w-[72px] lg:w-[245px] overflow-y-auto">
+        <button onClick={() => navigate('/')} aria-label="Home" className="mt-4 mb-6">
+          <img src="/Aura1.png" alt="Aura" className="hidden lg:block w-40 mx-auto" />
+          <img src="/Aura.png" alt="Aura" className="lg:hidden h-8 w-8 mx-auto mt-2 object-contain" />
+        </button>
+        <nav className="flex flex-col gap-1" aria-label="Main">
+          {items.map((item) => (
+            <button
+              key={item.key}
+              onClick={() => activate(item)}
+              title={item.key}
+              aria-label={item.key}
+              className={`relative flex items-center justify-center lg:justify-start gap-4 rounded-lg p-3 hover:bg-gray-100 transition ${
+                isActive(item) ? 'font-bold' : ''
+              }`}
+            >
+              <span className="relative">
+                {item.icon}
+                <Badge count={item.badge} className="-top-2 -right-2.5" />
+              </span>
+              <span className="hidden lg:inline">{item.key}</span>
+            </button>
+          ))}
+        </nav>
+      </aside>
 
-            {/* Search Modal */}
-            <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
-                <DialogContent className="max-w-md w-full p-0 rounded-xl shadow-2xl bg-white border border-gray-200">
-                    <SearchBox />
-                </DialogContent>
-            </Dialog>
+      {/* Phone: top bar */}
+      <header className="md:hidden fixed top-0 inset-x-0 z-30 h-14 bg-white border-b border-gray-200 flex items-center justify-between px-4">
+        <button onClick={() => navigate('/')} aria-label="Home" className="flex items-center gap-2">
+          <img src="/Aura.png" alt="" className="h-7 w-7 object-contain" />
+          <span className="font-bold text-lg">Aura</span>
+        </button>
+        <div className="flex items-center gap-5">
+          <button onClick={() => activate(notifications)} className="relative" aria-label="Notifications">
+            <Heart />
+            <Badge count={unreadCount} className="-top-2 -right-2.5" />
+          </button>
+          <button onClick={logout} aria-label="Log out">
+            <LogOut />
+          </button>
         </div>
-    )
-}
+      </header>
 
-export default LeftSidebar
+      {/* Phone: bottom tab bar */}
+      <nav
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-gray-200 flex items-center justify-around h-14 pb-[env(safe-area-inset-bottom)]"
+        aria-label="Main"
+      >
+        {mobileTabs.map((item) => (
+          <button
+            key={item.key}
+            onClick={() => activate(item)}
+            aria-label={item.key}
+            className="relative p-2"
+          >
+            {item.icon}
+            <Badge count={item.badge} className="top-0 right-0" />
+          </button>
+        ))}
+      </nav>
 
-// socketio.on('messageNotification', (notifications) => {
-//   dispatch(setMessageNotification(notifications));
-// });
+      <CreatePost open={createOpen} setOpen={setCreateOpen} />
+
+      <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
+        <DialogContent className="max-w-md w-full p-0 rounded-xl shadow-2xl bg-white border border-gray-200">
+          <DialogTitle className="sr-only">Search</DialogTitle>
+          <SearchBox closeSearch={() => setSearchOpen(false)} />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+};
+
+export default LeftSidebar;

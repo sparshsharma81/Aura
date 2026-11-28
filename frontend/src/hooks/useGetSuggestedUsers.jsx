@@ -1,34 +1,25 @@
-import { setSuggestedUsers } from "@/redux/authSlice";
-import axios from "axios";
-import { useEffect } from "react";
-import { useDispatch } from "react-redux";
+import axios from 'axios';
+import { useEffect } from 'react';
+import { useDispatch } from 'react-redux';
 
+import { API_URL } from '@/lib/config';
+import { setSuggestedUsers } from '@/redux/authSlice';
 
+/** Loads suggested users (also used as the chat contact list). */
 const useGetSuggestedUsers = () => {
-    const url = import.meta.env.VITE_URL || 'http://localhost:5000';
-    const dispatch = useDispatch();
-    useEffect(() => {
-        const fetchSuggestedUsers = async () => {
-            try {
-                console.log('Fetching suggested users from:', `${url}/api/v1/user/suggested`);
-                const res = await axios.get(`${url}/api/v1/user/suggested`, { 
-                    withCredentials: true,
-                    headers: {
-                        'Content-Type': 'application/json',
-                    }
-                });
-                if (res.data.success) { 
-                    console.log('Suggested users fetched successfully:', res.data.users);
-                    dispatch(setSuggestedUsers(res.data.users));
-                }
-            } catch (error) {
-                console.error('Error fetching suggested users:', error);
-                if (error.response?.status === 401) {
-                    console.error('Authentication failed - user not logged in');
-                }
-            }
-        }
-        fetchSuggestedUsers();
-    }, []);
+  const dispatch = useDispatch();
+
+  useEffect(() => {
+    const fetchSuggestedUsers = async () => {
+      try {
+        const res = await axios.get(`${API_URL}/api/v1/user/suggested`, { withCredentials: true });
+        if (res.data.success) dispatch(setSuggestedUsers(res.data.users || []));
+      } catch (error) {
+        console.error('Failed to load suggested users', error);
+      }
+    };
+    fetchSuggestedUsers();
+  }, [dispatch]);
 };
+
 export default useGetSuggestedUsers;

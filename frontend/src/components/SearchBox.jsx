@@ -3,14 +3,20 @@ import { Search } from 'lucide-react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
+import { toast } from 'sonner';
+
+import useFollowToggle from '@/hooks/useFollowToggle';
+import { getErrorMessage } from '@/lib/api';
+import { API_URL } from '@/lib/config';
 
 const SearchBox = ({ closeSearch }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [following, setFollowing] = useState({});
-  const { user } = useSelector(store => store.auth);
-    const url = import.meta.env.VITE_URL || 'http://localhost:5000';
+  const { user } = useSelector((store) => store.auth);
+  const url = API_URL;
+  const toggleFollow = useFollowToggle();
 
   // Fetch all users on mount or when query is cleared
   useEffect(() => {
@@ -20,11 +26,11 @@ const SearchBox = ({ closeSearch }) => {
         const res = await axios.get(`${url}/api/v1/user/search?query=`, { withCredentials: true });
         setResults(res.data.users || []);
         const followingMap = {};
-        (res.data.users || []).forEach(u => {
+        (res.data.users || []).forEach((u) => {
           followingMap[u._id] = user?.following?.includes(u._id);
         });
         setFollowing(followingMap);
-      } catch (err) {
+      } catch {
         setResults([]);
       } finally {
         setLoading(false);
@@ -46,26 +52,30 @@ const SearchBox = ({ closeSearch }) => {
 
     setLoading(true);
     try {
-      const res = await axios.get(`${url}/api/v1/user/search?query=${encodeURIComponent(value)}`, { withCredentials: true });
+      const res = await axios.get(`${url}/api/v1/user/search?query=${encodeURIComponent(value)}`, {
+        withCredentials: true,
+      });
       setResults(res.data.users || []);
       const followingMap = {};
-      (res.data.users || []).forEach(u => {
+      (res.data.users || []).forEach((u) => {
         followingMap[u._id] = user?.following?.includes(u._id);
       });
       setFollowing(followingMap);
-    } catch (err) {
+    } catch {
       setResults([]);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleFollow = async (targetUserId) => {
+  const handleFollow = async (targetUserId, username) => {
     try {
-      await axios.post(`${url}/api/v1/user/followorunfollow/${targetUserId}`, {}, { withCredentials: true });
-      setFollowing(prev => ({ ...prev, [targetUserId]: !prev[targetUserId] }));
-    } catch (err) {
-      // Optionally show error
+      const res = await toggleFollow(targetUserId, username);
+      if (!res?.data?.success) return;
+      setFollowing((prev) => ({ ...prev, [targetUserId]: res.data.type === 'followed' }));
+      toast.success(res.data.message);
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to update follow state'));
     }
   };
 
@@ -87,40 +97,39 @@ const SearchBox = ({ closeSearch }) => {
         {!loading && results.length === 0 && (
           <div className="p-4 text-center text-gray-400">No results found</div>
         )}
-        {!loading && results.map(userResult => (
-          <div
-            key={userResult._id}
-            className="flex items-center gap-3 px-4 py-2 hover:bg-gray-100 transition"
-          >
-            <Link
-              to={`/profile/${userResult._id}`}
-              onClick={closeSearch}
+        {!loading &&
+          results.map((userResult) => (
+            <div
+              key={userResult._id}
+              className="flex items-center gap-3 px-4 py-2 hover:bg-gray-100 transition"
             >
-              <img src={userResult.profilePicture || '/profile.jpeg'} alt="profile" className="w-8 h-8 rounded-full object-cover" />
-            </Link>
-            <div className="flex-1 min-w-0">
-              <Link
-                to={`/profile/${userResult._id}`}
-                onClick={closeSearch}
-              >
-                <div className="font-semibold truncate">{userResult.username}</div>
+              <Link to={`/profile/${userResult._id}`} onClick={closeSearch}>
+                <img
+                  src={userResult.profilePicture || '/profile.jpeg'}
+                  alt="profile"
+                  className="w-8 h-8 rounded-full object-cover"
+                />
               </Link>
-              <div className="text-xs text-gray-500 truncate">{userResult.bio}</div>
+              <div className="flex-1 min-w-0">
+                <Link to={`/profile/${userResult._id}`} onClick={closeSearch}>
+                  <div className="font-semibold truncate">{userResult.username}</div>
+                </Link>
+                <div className="text-xs text-gray-500 truncate">{userResult.bio}</div>
+              </div>
+              {userResult._id !== user?._id && (
+                <button
+                  onClick={() => handleFollow(userResult._id, userResult.username)}
+                  className={`px-3 py-1 text-xs rounded font-semibold transition ${
+                    following[userResult._id]
+                      ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                      : 'bg-blue-500 text-white hover:bg-blue-600'
+                  }`}
+                >
+                  {following[userResult._id] ? 'Unfollow' : 'Follow'}
+                </button>
+              )}
             </div>
-            {userResult._id !== user?._id && (
-              <button
-                onClick={() => handleFollow(userResult._id)}
-                className={`px-3 py-1 text-xs rounded font-semibold transition ${
-                  following[userResult._id]
-                    ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                    : 'bg-blue-500 text-white hover:bg-blue-600'
-                }`}
-              >
-                {following[userResult._id] ? 'Unfollow' : 'Follow'}
-              </button>
-            )}
-          </div>
-        ))}
+          ))}
       </div>
     </div>
   );

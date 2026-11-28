@@ -1,18 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import axios from 'axios'
-import { useSelector, useDispatch } from 'react-redux'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
-import FollowBox from './followbox'
-import { setAuthUser, setUserProfile } from '@/redux/authSlice'
-import { toast } from 'sonner'
+import React, { useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
+import { useSelector, useDispatch } from 'react-redux';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
+import FollowBox from './followbox';
+import { setAuthUser, setUserProfile } from '@/redux/authSlice';
+import { toast } from 'sonner';
+import useFollowToggle from '@/hooks/useFollowToggle';
+import { API_URL } from '@/lib/config';
 
 const FollowListDialog = ({ open, setOpen, userId, type = 'followers' }) => {
   const [loading, setLoading] = useState(false);
   const [users, setUsers] = useState([]);
   const dispatch = useDispatch();
-  const { user, userProfile } = useSelector(store => store.auth);
-     const url = import.meta.env.VITE_URL || 'http://localhost:5000';
-
+  const { user, userProfile } = useSelector((store) => store.auth);
+  const url = API_URL;
+  const toggleFollow = useFollowToggle();
 
   //type can be followers or following
   //if type is followers then it will show the followers of the user
@@ -20,20 +22,21 @@ const FollowListDialog = ({ open, setOpen, userId, type = 'followers' }) => {
 
   const title = type === 'following' ? 'Following' : 'Followers';
 
-  const followingSet = useMemo(() => new Set(user?.following?.map(id => String(id)) || []), [user]);
+  const followingSet = useMemo(() => new Set(user?.following?.map((id) => String(id)) || []), [user]);
 
   useEffect(() => {
     if (!open || !userId) return;
     const fetchList = async () => {
       try {
         setLoading(true);
-        const apiUrl = type === 'following'
-          ? `${url}/api/v1/user/${userId}/following`
-          : `${url}/api/v1/user/${userId}/followers`;
+        const apiUrl =
+          type === 'following'
+            ? `${url}/api/v1/user/${userId}/following`
+            : `${url}/api/v1/user/${userId}/followers`;
         const res = await axios.get(apiUrl, { withCredentials: true });
-        const list = type === 'following' ? (res.data.following || []) : (res.data.followers || []);
+        const list = type === 'following' ? res.data.following || [] : res.data.followers || [];
         setUsers(list);
-      } catch (err) {
+      } catch {
         setUsers([]);
       } finally {
         setLoading(false);
@@ -42,17 +45,17 @@ const FollowListDialog = ({ open, setOpen, userId, type = 'followers' }) => {
     fetchList();
   }, [open, userId, type]);
 
-  const handleFollowToggle = async (targetUserId) => {
+  const handleFollowToggle = async (targetUserId, username) => {
     try {
-      const res = await axios.post(`${url}/api/v1/user/followorunfollow/${targetUserId}`, {}, { withCredentials: true });
-      if (res.data.success) {
+      const res = await toggleFollow(targetUserId, username);
+      if (res?.data?.success) {
         const isNowFollowing = res.data.type === 'followed';
 
         const updatedAuthUser = {
           ...user,
           following: isNowFollowing
             ? [...(user?.following || []), targetUserId]
-            : (user?.following || []).filter(id => String(id) !== String(targetUserId))
+            : (user?.following || []).filter((id) => String(id) !== String(targetUserId)),
         };
         dispatch(setAuthUser(updatedAuthUser));
 
@@ -61,7 +64,7 @@ const FollowListDialog = ({ open, setOpen, userId, type = 'followers' }) => {
             ...userProfile,
             followers: isNowFollowing
               ? [...(userProfile?.followers || []), updatedAuthUser._id]
-              : (userProfile?.followers || []).filter(id => String(id) !== String(updatedAuthUser._id))
+              : (userProfile?.followers || []).filter((id) => String(id) !== String(updatedAuthUser._id)),
           };
           dispatch(setUserProfile(updatedProfile));
         }
@@ -84,7 +87,7 @@ const FollowListDialog = ({ open, setOpen, userId, type = 'followers' }) => {
           ) : users.length === 0 ? (
             <div className="p-6 text-center text-sm text-gray-500">No {title.toLowerCase()} yet</div>
           ) : (
-            users.map(u => (
+            users.map((u) => (
               <FollowBox
                 key={u._id}
                 user={u}
@@ -97,9 +100,7 @@ const FollowListDialog = ({ open, setOpen, userId, type = 'followers' }) => {
         </div>
       </DialogContent>
     </Dialog>
-  )
-}
+  );
+};
 
-export default FollowListDialog
-
-
+export default FollowListDialog;

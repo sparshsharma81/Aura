@@ -1,36 +1,29 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useSelector } from 'react-redux';
-import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import { toast } from 'sonner';
 
+/** Shows a toast for every real-time notification (likes, comments, follows). Renders nothing. */
 const NotificationToast = () => {
-    const { socket } = useSelector(store => store.socketio);
-    const [notifications, setNotifications] = useState([]);
+  const { socket } = useSelector((store) => store.socketio);
 
-    useEffect(() => {
-        if (socket) {
-            const handleNotification = (notification) => {
-                setNotifications(prev => [...prev, notification]);
-                
-                // Show toast notification
-                toast(notification.message, {
-                    description: `From ${notification.userDetails?.username}`,
-                    action: {
-                        label: "View",
-                        onClick: () => console.log("View notification")
-                    }
-                });
-            };
+  useEffect(() => {
+    if (!socket) return;
 
-            socket.on('notification', handleNotification);
+    const handleNotification = (notification) => {
+      toast(notification.message, {
+        description: notification.userDetails?.username
+          ? `From ${notification.userDetails.username}`
+          : undefined,
+      });
+    };
 
-            return () => {
-                socket.off('notification', handleNotification);
-            };
-        }
-    }, [socket]);
+    socket.on('notification', handleNotification);
+    return () => {
+      socket.off('notification', handleNotification);
+    };
+  }, [socket]);
 
-    return null; // This component doesn't render anything visible
+  return null;
 };
 
 export default NotificationToast;

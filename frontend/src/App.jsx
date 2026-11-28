@@ -1,112 +1,106 @@
+import axios from 'axios';
 import { useEffect } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { io } from 'socket.io-client';
+
+import { API_URL } from '@/lib/config';
+
+import CallProvider from './components/call/CallProvider';
 import ChatPage from './components/ChatPage';
 import EditProfile from './components/EditProfile';
+import Explore from './components/Explore';
 import Home from './components/Home';
 import Login from './components/Login';
 import MainLayout from './components/MainLayout';
-import Profile from './components/Profile';
-import Signup from './components/Signup';
-import Explore from './components/Explore';
+import MentionRedirect from './components/MentionRedirect';
+import Notifications from './components/Notifications';
 import NotificationToast from './components/NotificationToast';
-import { createBrowserRouter, RouterProvider } from 'react-router-dom';
-import { io } from "socket.io-client";
-import { useDispatch, useSelector } from 'react-redux';
-import { setSocket } from './redux/socketSlice';
-import { setOnlineUsers } from './redux/chatSlice';
-import { setLikeNotification, addMessageNotification } from './redux/rtnSlice';
+import PostPage from './components/PostPage';
+import Profile from './components/Profile';
 import ProtectedRoutes from './components/ProtectedRoutes';
-import RightSideBar from "./components/RightSideBar";
+import Signup from './components/Signup';
+import TagPage from './components/TagPage';
+import useChatSocket from './hooks/useChatSocket';
+import { setOnlineUsers } from './redux/chatSlice';
+import { notificationReceived, setUnreadCount } from './redux/rtnSlice';
+import { setSocket } from './redux/socketSlice';
+
+// Pages inside the app shell (sidebar / mobile bars). The shell itself is protected.
+const appPages = [
+  { path: '/', element: <Home /> },
+  { path: '/profile/:id', element: <Profile /> },
+  { path: '/u/:username', element: <MentionRedirect /> },
+  { path: '/p/:id', element: <PostPage /> },
+  { path: '/account/edit', element: <EditProfile /> },
+  { path: '/chat', element: <ChatPage /> },
+  // A specific conversation, e.g. /chat/<userId> (like Instagram's /direct/t/...)
+  { path: '/chat/:id', element: <ChatPage /> },
+  { path: '/explore', element: <Explore /> },
+  { path: '/explore/tags/:tag', element: <TagPage /> },
+  { path: '/notifications', element: <Notifications /> },
+];
 
 const browserRouter = createBrowserRouter([
   {
-    path: "/",
-    element: <ProtectedRoutes><MainLayout /></ProtectedRoutes>,
-    children: [
-      {
-        path: '/',
-        element: <ProtectedRoutes><Home /></ProtectedRoutes>
-      },
-      {
-        path: '/profile/:id',
-        element: <ProtectedRoutes> <Profile /></ProtectedRoutes>
-      },
-      {
-        path: '/account/edit',
-        element: <ProtectedRoutes><EditProfile /></ProtectedRoutes>
-      },
-      {
-        path: '/chat',
-        element: <ProtectedRoutes><ChatPage /></ProtectedRoutes>
-      },
-      {
-        path: '/explore',
-        element: <ProtectedRoutes><Explore /></ProtectedRoutes>
-      },
-    ]
+    path: '/',
+    element: (
+      <ProtectedRoutes>
+        <MainLayout />
+      </ProtectedRoutes>
+    ),
+    children: appPages,
   },
-  {
-    path: '/login',
-    element: <Login />
-  },
-  {
-    path: '/signup',
-    element: <Signup />
-  },
+  { path: '/login', element: <Login /> },
+  { path: '/signup', element: <Signup /> },
 ]);
 
 function App() {
-  const { user } = useSelector(store => store.auth);
-  const { socket } = useSelector(store => store.socketio);
+  const userId = useSelector((store) => store.auth.user?._id);
+  const { socket } = useSelector((store) => store.socketio);
   const dispatch = useDispatch();
-   const url = import.meta.env.VITE_URL || 'http://localhost:5000';
-   console.log("url is workking undefune" + import.meta.env.VITE_URL);
+  useChatSocket();
 
+  // Connect once per login (not on every profile/follow change, which used to drop messages).
   useEffect(() => {
-    if (user) {
-      const socketio = io(url, {
-        query: {
-          userId: user?._id
-        },
-        transports: ['websocket']
+    if (userId) {
+      // An empty API_URL means same origin. The server identifies the user from the session cookie.
+      const socketio = io(API_URL || undefined, {
+        withCredentials: true,
+        transports: ['websocket', 'polling'], // fall back to polling if WebSockets are blocked
       });
       dispatch(setSocket(socketio));
 
-      // listen all the events
-      socketio.on('getOnlineUsers', (onlineUsers) => {
-        dispatch(setOnlineUsers(onlineUsers));
+      socketio.on('connect_error', (error) => {
+        console.warn('Real-time connection failed:', error.message);
       });
+      socketio.on('getOnlineUsers', (onlineUsers) => dispatch(setOnlineUsers(onlineUsers)));
+      socketio.on('notification', () => dispatch(notificationReceived()));
+      // Chat events (newMessage, messagesSeen, typing, reactions) are handled by useChatSocket.
 
-      socketio.on('notification', (notification) => {
-        dispatch(setLikeNotification(notification));
-      });
-
-      socketio.on('messageNotification', (notification) => {
-        dispatch(addMessageNotification(notification));
-      });
-
-      socketio.on('newMessage', (newMessage) => {
-        // This will be handled in useGetRTM hook
-        console.log('New message received:', newMessage);
-      });
+      // Unread notifications badge.
+      axios
+        .get(`${API_URL}/api/v1/notifications/unread-count`, { withCredentials: true })
+        .then((res) => dispatch(setUnreadCount(res.data.unreadCount)))
+        .catch(() => {});
 
       return () => {
         socketio.close();
         dispatch(setSocket(null));
-      }
+      };
     } else if (socket) {
       socket.close();
       dispatch(setSocket(null));
     }
-  }, [user, dispatch]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, dispatch]);
 
   return (
-    <>
+    <CallProvider>
       <RouterProvider router={browserRouter} />
       <NotificationToast />
-    </>
+    </CallProvider>
   );
 }
 
 export default App;
-
-

@@ -1,45 +1,26 @@
-import pkg from "jsonwebtoken";
-const { verify, JsonWebTokenError } = pkg;
+import jwt from 'jsonwebtoken';
+import config from '../config/env.js';
 
+/**
+ * Verifies the JWT stored in the `token` cookie and exposes the user id as
+ * `req.id`. Responds with 401 when the token is missing, invalid or expired.
+ */
+const isAuthenticated = (req, res, next) => {
+  const token = req.cookies?.token;
 
-const isAuthenticated = async (req , res , next) =>{
-    try{
-        const token = req.cookies.token; //req.cookies ke andar token hota hai
-        //it tries to get token from the cookie send by theh client
+  if (!token) {
+    return res.status(401).json({ success: false, message: 'User not authenticated' });
+  }
 
-        //first we check if the user is authenticated or not...
-        if(!token)return res.status(401).json({
-            message:"User not authenticated",
-            success: false,
-        });
+  try {
+    const decoded = jwt.verify(token, config.jwtSecret);
+    req.id = decoded.userId;
+    return next();
+  } catch {
+    return res
+      .status(401)
+      .json({ success: false, message: 'Session expired or invalid. Please log in again.' });
+  }
+};
 
-        //now we have finded the user 
-        //we will verify again with the secret key in our environemnt variables 
-
-        const decode  = await verify(token,process.env.SECRET_KEY);
-        //now from here it will verify 
-
-        if(!decode){
-            return res.status(401).json({
-                message:"User not authenticated",
-                success: false,
-            })
-        }
-
-        //now till now the token is decoded..verified
-
-        req.id = decode.userId;
-
-        /*
-        If the token is valid, it adds the user’s ID from the token to the request object, 
-        so you can use it in the next middleware or route handler.
-        */
-
-        next();
-
-    }
-    catch(error){
-        console.log(error);
-    }
-}
 export default isAuthenticated;

@@ -1,349 +1,188 @@
-# 🌟 Aura - Instagram Clone
+<div align="center">
 
-[![React](https://img.shields.io/badge/React-18.3.0-blue.svg)](https://reactjs.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-20+-green.svg)](https://nodejs.org/)
-[![MongoDB](https://img.shields.io/badge/MongoDB-8.18.2-brightgreen.svg)](https://mongodb.com/)
-[![Socket.IO](https://img.shields.io/badge/Socket.IO-4.8.1-black.svg)](https://socket.io/)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+<img src="frontend/public/Aura.png" alt="Aura logo" width="96" />
 
-**Aura** is a full-featured Instagram clone built with modern web technologies. Experience social media like never before with real-time messaging, photo sharing, and seamless user interactions.
+# Aura
 
+**A full-stack social media platform with photo sharing and real-time messaging.**
 
+[![CI](https://github.com/sparshsharma81/Aura/actions/workflows/ci.yml/badge.svg)](https://github.com/sparshsharma81/Aura/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose%208-47A248?logo=mongodb&logoColor=white)](https://mongoosejs.com/)
+[![Socket.IO](https://img.shields.io/badge/Socket.IO-4-010101?logo=socket.io)](https://socket.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-![Aura Preview](Aura_video.gif)
+[Live demo](https://aura-xgeu.onrender.com) · [Documentation](docs/README.md) · [Report a bug](https://github.com/sparshsharma81/Aura/issues)
 
+<img src="docs/assets/media/aura-demo.gif" alt="Aura demo" width="720" />
 
-Built Aura, a healthcare dashboard handling 500+ concurrent users with 99.9% uptime.
+</div>
 
+---
 
-## ✨ Features
+## Overview
 
-### 🔐 Authentication & Security
-- **JWT Authentication** - Secure user login/registration
-- **Password Encryption** - bcrypt hashing for secure storage
-- **Cookie-based Sessions** - HTTP-only cookies for enhanced security
-- **Protected Routes** - Role-based access control
+Aura is an Instagram-inspired social network built on the MERN stack. Users can share photos,
+like, comment on and bookmark posts, follow each other, keep their account private, and chat
+one-to-one in real time with live notifications and online presence.
 
-### 📸 Post Management
-- **Image Upload** - Cloudinary integration for image storage
-- **Image Optimization** - Sharp.js for automatic resizing and compression
-- **Create Posts** - Upload photos with captions
-- **Delete Posts** - Remove your own posts (with admin override)
-- **View Posts** - Instagram-like feed with infinite scroll
+## Features
 
-### 💖 Social Interactions
-- **Like/Unlike Posts** - Heart button functionality with duplicate prevention
-- **Comments System** - Add, view, and manage comments
-- **Bookmark Posts** - Save posts for later viewing
-- **Follow/Unfollow** - Build your social network
-- **User Search** - Find users with real-time search
+| Area              | What you get                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Accounts**      | Sign up / log in with JWT sessions in `httpOnly` cookies, protected routes, profile editing (bio, gender, avatar)   |
+| **Posts**         | Image upload (auto-resized with Sharp, stored on Cloudinary), captions, a chronological feed, delete your own posts |
+| **Engagement**    | Likes, comments with a profanity filter, bookmarks (saved tab on your profile)                                      |
+| **Social graph**  | Follow / unfollow, followers & following lists, suggested users, username search                                    |
+| **Privacy**       | Private accounts: their posts appear in the feed only for followers; following one requires the security code       |
+| **Messaging**     | One-to-one chat delivered instantly over Socket.IO, online indicators, message notifications                        |
+| **Notifications** | Real-time toasts for likes, comments and new followers                                                              |
+| **Stories**       | 24-hour photo stories with seen rings, auto-advancing viewer and viewer list                                        |
+| **Explore**       | A gallery from the public [nekos.best](https://nekos.best) API, unlocked with the security code                     |
+| **Moderation**    | An optional admin account can delete any post or remove a user and all of their data (transactional)                |
 
-### 💬 Real-time Messaging
-- **Direct Messages** - Instagram-like chat interface
-- **Real-time Delivery** - Socket.IO powered instant messaging
-- **Online Status** - See who's online
-- **Message Notifications** - Live notification system
-- **Conversation Management** - Organized chat threads
+## Tech stack
 
-### 👤 User Profiles
-- **Profile Customization** - Edit bio, profile picture, and privacy settings
-- **Private Accounts** - Control who can see your content
-- **Followers/Following Lists** - View social connections
-- **User Posts Grid** - See all posts from any user
+**Frontend:** React 19, Vite, Redux Toolkit + redux-persist, React Router, Tailwind CSS 4, Radix UI / shadcn/ui, Axios, Socket.IO client
 
-### 🔧 Admin Features
-- **User Management** - Admin can remove users with complete data cleanup
-- **Content Moderation** - Comment filtering for inappropriate content
-- **System Monitoring** - Comprehensive error handling and logging
+**Backend:** Node.js 20+, Express 5, MongoDB with Mongoose, Socket.IO, JSON Web Tokens, bcrypt, Multer, Sharp, Cloudinary, Helmet, express-rate-limit
 
-## 🛠️ Tech Stack
+**Tooling:** ESLint, Prettier, GitHub Actions CI
 
-### Backend
-- **Node.js** - Runtime environment
-- **Express.js** - Web application framework
-- **MongoDB** - NoSQL database with Mongoose ODM
-- **Socket.IO** - Real-time bidirectional communication
-- **Cloudinary** - Cloud-based image management
-- **JWT** - JSON Web Tokens for authentication
-- **bcryptjs** - Password hashing
-- **Multer** - File upload middleware
-- **Sharp** - Image processing
+## Architecture
 
-### Frontend
-- **React 19** - User interface library
-- **Redux Toolkit** - State management
-- **Tailwind CSS** - Utility-first CSS framework
-- **Radix UI** - Accessible component primitives
-- **Axios** - HTTP client
-- **Lucide React** - Icon library
-- **Vite** - Build tool and development server
+<p align="center">
+  <img src="docs/diagrams/high-level-architecture.png" alt="High-level architecture" width="720" />
+</p>
 
-## 🚀 Quick Start
+In production a single Node.js process serves the REST API (`/api/v1/*`), the Socket.IO
+endpoint, and the built React app. More diagrams (database design, component tree, sequence
+diagrams) are in [docs/](docs/README.md).
+
+## Getting started
 
 ### Prerequisites
-- Node.js 20+ installed
-- MongoDB database (local or cloud)
-- Cloudinary account for image storage
 
-### Installation
+- Node.js **20+**
+- A MongoDB database ([MongoDB Atlas](https://www.mongodb.com/atlas) free tier works)
+- A [Cloudinary](https://cloudinary.com/) account for image storage
 
-1. **Clone the repository**
+### 1. Clone and install
+
 ```bash
 git clone https://github.com/sparshsharma81/Aura.git
 cd Aura
+npm install
+npm install --prefix frontend
 ```
 
-2. **Install dependencies**
+### 2. Configure environment variables
+
 ```bash
-# Install all dependencies (backend + frontend)
-npm run build
+cp .env.example .env
 ```
 
-3. **Environment Setup**
+| Variable                | Required | Description                                                                            |
+| ----------------------- | :------: | -------------------------------------------------------------------------------------- |
+| `MONGO_URL`             |    ✅    | MongoDB connection string                                                              |
+| `JWT_SECRET`            |    ✅    | Secret used to sign session tokens (long random string)                                |
+| `CLOUDINARY_CLOUD_NAME` |    ✅    | Cloudinary cloud name                                                                  |
+| `CLOUDINARY_API_KEY`    |    ✅    | Cloudinary API key                                                                     |
+| `CLOUDINARY_API_SECRET` |    ✅    | Cloudinary API secret                                                                  |
+| `PORT`                  |          | Server port (default `5000`)                                                           |
+| `NODE_ENV`              |          | `development` or `production`                                                          |
+| `JWT_EXPIRES_IN`        |          | Session length (default `1d`)                                                          |
+| `ACCESS_CODE`           |          | Security code for the Explore page and following private accounts (disabled if empty)  |
+| `ADMIN_USER_ID`         |          | User id with moderation rights                                                         |
+| `CLIENT_URLS`           |          | Extra allowed CORS origins, comma-separated (only if the frontend is hosted elsewhere) |
 
-Create `.env` file in the backend directory:
-```env
-PORT=5000
-MONGO_URI=your_mongodb_connection_string
-SECRET_KEY=your_jwt_secret_key
-CLOUDINARY_CLOUD_NAME=your_cloudinary_cloud_name
-CLOUDINARY_API_KEY=your_cloudinary_api_key
-CLOUDINARY_API_SECRET=your_cloudinary_api_secret
-SPECIAL_USER_ID=admin_user_id_here
-NODE_ENV=development
-```
+The frontend reads `VITE_API_URL` and `VITE_ADMIN_USER_ID` (see [`frontend/.env.example`](frontend/.env.example)).
+Neither is needed for local development.
 
-4. **Start the application**
+The server validates its configuration at startup and exits with a clear message if a required variable is missing.
+
+### 3. Run in development
+
 ```bash
-# Development mode
-npm run dev
-
-# Production mode
-npm start
+npm run dev          # API + sockets on http://localhost:5000 (auto-reload)
+npm run dev:client   # React app on http://localhost:5173
 ```
 
-The app will be available at `http://localhost:5000`
+### 4. Build for production
 
-## 📁 Project Structure
+```bash
+npm run build        # installs dependencies and builds the frontend into frontend/dist
+NODE_ENV=production npm start
+```
+
+The app is then served at `http://localhost:5000`.
+
+## Scripts
+
+| Command                           | Description                                             |
+| --------------------------------- | ------------------------------------------------------- |
+| `npm run dev`                     | Start the backend with nodemon                          |
+| `npm run dev:client`              | Start the Vite dev server                               |
+| `npm start`                       | Start the backend (serves `frontend/dist` if it exists) |
+| `npm run build`                   | Install all dependencies and build the frontend         |
+| `npm run lint`                    | Lint backend and frontend                               |
+| `npm run format` / `format:check` | Format / check formatting with Prettier                 |
+
+## Deployment (Render)
+
+1. Create a **Web Service** from this repository.
+2. **Build command:** `npm run build`. **Start command:** `npm start`.
+3. Add the environment variables above and set `NODE_ENV=production`.
+4. Optionally set `VITE_ADMIN_USER_ID` (it is embedded into the frontend at build time).
+5. Set `ACCESS_CODE` to enable the Explore page and following private accounts.
+
+Health check endpoint: `GET /api/health`.
+
+## Project structure
 
 ```
 Aura/
 ├── backend/
-│   ├── controllers/          # Business logic
-│   │   ├── user.controller.js
-│   │   ├── post.controller.js
-│   │   └── message.controller.js
-│   ├── models/              # Database schemas
-│   │   ├── user.model.js
-│   │   ├── post.model.js
-│   │   ├── comment.model.js
-│   │   ├── message.model.js
-│   │   └── conversation.model.js
-│   ├── routes/              # API endpoints
-│   │   ├── user.route.js
-│   │   ├── post.route.js
-│   │   └── message.route.js
-│   ├── middlewares/         # Custom middleware
-│   │   ├── isAuthenticated.js
-│   │   ├── multer.js
-│   │   └── isBlueTick.js
-│   ├── utils/               # Utility functions
-│   │   ├── db.js
-│   │   ├── cloudinary.js
-│   │   └── datauri.js
-│   ├── socket/              # Real-time functionality
-│   │   └── socket.js
-│   └── index.js             # Server entry point
+│   ├── app.js              # Express app: security middleware, routes, static frontend
+│   ├── index.js            # Entry point: HTTP server, Socket.IO, DB, graceful shutdown
+│   ├── config/env.js       # Environment loading & validation
+│   ├── controllers/        # Route handlers (user, post, message)
+│   ├── middlewares/        # Auth, uploads, rate limiting, validation, error handling
+│   ├── models/             # Mongoose schemas
+│   ├── routes/             # Express routers
+│   ├── socket/socket.js    # Authenticated Socket.IO server & presence
+│   └── utils/              # DB connection, Cloudinary upload, moderation, errors
 ├── frontend/
-│   ├── src/
-│   │   ├── components/      # React components
-│   │   │   ├── ui/          # Reusable UI components
-│   │   │   ├── Home.jsx
-│   │   │   ├── Profile.jsx
-│   │   │   ├── Messages.jsx
-│   │   │   └── ...
-│   │   ├── redux/           # State management
-│   │   │   ├── store.js
-│   │   │   ├── authSlice.js
-│   │   │   ├── postSlice.js
-│   │   │   └── chatSlice.js
-│   │   ├── hooks/           # Custom React hooks
-│   │   ├── lib/            # Utility functions
-│   │   └── main.jsx        # App entry point
 │   ├── public/             # Static assets
-│   └── package.json
-└── README.md
+│   └── src/
+│       ├── components/     # Pages and UI (components/ui = shadcn primitives)
+│       ├── hooks/          # Data-fetching & real-time hooks
+│       ├── lib/            # Config and helpers
+│       └── redux/          # Store and slices
+├── docs/                   # API reference, diagrams, notes, presentations
+└── .github/workflows/      # CI
 ```
 
-## 🔌 API Endpoints
+## API
 
-### Authentication
-- `POST /api/v1/user/register` - User registration
-- `POST /api/v1/user/login` - User login
-- `GET /api/v1/user/logout` - User logout
+All endpoints are prefixed with `/api/v1` and, except register/login/logout, require the session cookie.
+See the **[full API reference](docs/api.md)** and the **[real-time events](docs/realtime.md)**.
 
-### User Management
-- `GET /api/v1/user/:id/profile` - Get user profile
-- `POST /api/v1/user/profile/edit` - Edit profile
-- `GET /api/v1/user/suggested` - Get suggested users
-- `GET /api/v1/user/search?query=username` - Search users
-- `POST /api/v1/user/follow/:id` - Follow/unfollow user
+## Security
 
-### Posts
-- `POST /api/v1/post/addpost` - Create new post
-- `GET /api/v1/post/all` - Get all posts (feed)
-- `GET /api/v1/post/userpost/all` - Get user's posts
-- `GET /api/v1/post/:id/like` - Like post
-- `GET /api/v1/post/:id/dislike` - Unlike post
-- `POST /api/v1/post/:id/comment` - Add comment
-- `DELETE /api/v1/post/delete/:id` - Delete post
-- `GET /api/v1/post/:id/bookmark` - Bookmark post
+Passwords are hashed with bcrypt, sessions are `httpOnly` cookies, and Socket.IO connections are
+authenticated. The API sends Helmet security headers, is rate-limited, validates ids, and only
+accepts image uploads. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
-### Messages
-- `POST /api/v1/message/send/:id` - Send message
-- `GET /api/v1/message/:id` - Get conversation messages
+## Contributing
 
-## 🎨 UI Components
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
-### Core Components
-- **MainLayout** - App shell with navigation
-- **LeftSideBar** - Navigation menu
-- **RightSideBar** - Suggestions and activity
-- **Feed** - Main content area
-- **Post** - Individual post component
-- **CreatePost** - Post creation modal
-- **Profile** - User profile page
-- **Messages** - Chat interface
-- **SearchBox** - User search functionality
+## License
 
-### UI Library
-- Radix UI components for accessibility
-- Custom styled components with Tailwind CSS
-- Responsive design for all screen sizes
+Distributed under the [MIT License](LICENSE).
 
-## 🔄 Real-time Features
+## Author
 
-### Socket.IO Events
-- `newMessage` - New chat message received
-- `messageNotification` - Message notification
-- `notification` - General notifications (likes, follows, comments)
-- `user-online` - User online status
-- `user-offline` - User offline status
-
-## 🧪 Development
-
-### Running in Development Mode
-```bash
-# Start backend server (with nodemon)
-npm run dev
-
-# Start frontend dev server
-cd frontend && npm run dev
-```
-
-### Building for Production
-```bash
-# Build frontend and start production server
-npm run build
-npm start
-```
-
-## 🔒 Security Features
-
-- **JWT Authentication** with HTTP-only cookies
-- **Password hashing** with bcrypt (10 rounds)
-- **CORS configuration** for cross-origin requests
-- **Input validation** and sanitization
-- **File upload restrictions** (images only)
-- **Rate limiting** considerations
-- **XSS protection** with secure headers
-
-## 🗄️ Database Schema
-
-### User Model
-- Personal information (username, email, bio)
-- Social connections (followers, following)
-- Content references (posts, bookmarks)
-- Privacy settings (isPrivate)
-
-### Post Model
-- Content (image, caption)
-- Engagement (likes, comments)
-- Metadata (author, timestamp)
-
-### Message/Conversation Models
-- Real-time chat system
-- Participant management
-- Message history
-
-
-# Class Diagram
-
-<p align="center">
-  <img src="docs/1.png" alt="Class Diagram" width="600">
-</p>
-
-
-# Context Diagram
-
-<p align="center">
-  <img src="docs/2.png" alt="Context Diagram" width="600">
-</p>
-
-# Database design
-
-<p align="center">
-  <img src="docs/3.png" alt="Database Design" width="600">
-</p>
-
-# Backend Service Diagram
-
-<p align="center">
-  <img src="docs/Backend Service Diagram (Api + Real time storage).png" alt="Backend Service Diagram" width="600">
-</p>
-
-# Sequence Diagram
-
-<p align="center">
-  <img src="docs/Sequence Diagram (Live Chat).png" alt="Sequence Diagram" width="600">
-</p>
-
-
-
-
-
- 
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-## 📝 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🙏 Acknowledgments
-
-- **Cloudinary** for image storage and optimization
-- **MongoDB** for flexible data storage
-- **Socket.IO** for real-time communication
-- **Radix UI** for accessible components
-- **Tailwind CSS** for rapid styling
-
-## 📞 Contact
-
-**Sparsh Sharma** - [@sparshsharma81](https://github.com/sparshsharma81)
-
-Project Link: [https://github.com/sparshsharma81/Aura](https://github.com/sparshsharma81/Aura)
-
----
-
-<div align="center">
-  <b>⭐ Star this repository if you found it helpful! ⭐</b>
-
-</div>
-=======
-</div>
+**Sparsh Sharma**: [@sparshsharma81](https://github.com/sparshsharma81)

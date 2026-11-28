@@ -1,376 +1,291 @@
-import {Post} from '../models/post.model.js';
+import mongoose from 'mongoose';
+
+import config from '../config/env.js';
+import { MAX_IMAGE_BYTES } from '../middlewares/multer.js';
 import { Comment } from '../models/comment.model.js';
-import { v2 as cloudinary } from 'cloudinary';
+import { Notification } from '../models/notification.model.js';
+import { Post } from '../models/post.model.js';
 import { User } from '../models/user.model.js';
-import sharp from "sharp";
-import { getReceiverSocketId } from "../socket/socket.js";
-import { io } from "../socket/socket.js";
+import { uploadImage, uploadVideo } from '../utils/cloudinary.js';
+import { containsBlockedWords, escapeRegExp } from '../utils/moderation.js';
+import { notify, unnotify } from '../utils/notify.js';
+import { extractHashtags, extractMentions } from '../utils/text.js';
 
-export const addNewPost = async (req, res) => { 
-    try{
-        const {caption} = req.body;
-        const image = req.file;
-        
-        const authorId = req.id; //jo log in user hoga uski id
-        if(!image){
-            return res.status(400).json({
-                message:"image is required",
-                success:false,
-            })
-        }
-        //now image upload 
-        //we have to you multer 
+const AUTHOR_FIELDS = 'username profilePicture';
+const PAGE_SIZE = 10;
+const MAX_PAGE_SIZE = 30;
+const MAX_VIDEOS_PER_POST = 1;
 
-        //sometimes image quality and size is very large --- so we use npm sharp 
-        //inside sharp..we have to pass the buffer value of the image 
-        const optimizedImage = await sharp(image.buffer)
-        .resize({width:800, height:800,fit:'inside'}).jpeg({quality:80}).toBuffer();
+const populatePostDetails = (query) =>
+  query.populate({ path: 'author', select: `${AUTHOR_FIELDS} isPrivate` }).populate({
+    path: 'comments',
+    options: { sort: { createdAt: -1 } },
+    populate: { path: 'author', select: AUTHOR_FIELDS },
+  });
 
-        //now we have to convert this buffer to datauri
-        const fileUri = `data:image/jpeg;base64,${optimizedImage.toString('base64')}`;
+const isAdmin = (userId) => Boolean(config.adminUserId) && userId === config.adminUserId;
 
-        const cloudResponse = await cloudinary.uploader.upload(fileUri);
-        //ye cloudResponse ke andar hume url milega
+/** Ids of authors whose posts `viewerId` may see: public accounts, followed private accounts, themself. */
+const visibleAuthorIds = async (viewerId) => {
+  const [publicIds, followedPrivateIds] = await Promise.all([
+    User.find({ isPrivate: false }).distinct('_id'),
+    User.find({ isPrivate: true, followers: viewerId }).distinct('_id'),
+  ]);
+  return [...publicIds, ...followedPrivateIds, new mongoose.Types.ObjectId(viewerId)];
+};
 
-        const post = await Post.create({
-            caption,
-            image:cloudResponse.secure_url,
-            author : authorId,
-        })
+const canViewAuthor = async (viewerId, authorId) => {
+  if (String(viewerId) === String(authorId)) return true;
+  const author = await User.findById(authorId).select('isPrivate followers').lean();
+  if (!author) return false;
+  return !author.isPrivate || author.followers.some((id) => String(id) === String(viewerId));
+};
 
-        //now jaise hi koi naya user koi nayi post create karga..so we need to push that also 
-        const user = await User.findById(authorId);
-        if(user){
-            user.posts.push(post._id);
-             await user.save();
-        }
-       
+/** Cursor pagination: posts older than the post `before` (stable for equal timestamps). */
+const olderThan = async (beforeId) => {
+  if (!beforeId || !mongoose.isValidObjectId(beforeId)) return {};
+  const pivot = await Post.findById(beforeId).select('createdAt').lean();
+  if (!pivot) return {};
+  return {
+    $or: [{ createdAt: { $lt: pivot.createdAt } }, { createdAt: pivot.createdAt, _id: { $lt: pivot._id } }],
+  };
+};
 
-        await post.populate({path: 'author', select:'-password '});
-        
-        //now we need to do populate..
-        //populate is a method in mongodb with which using the id we can get the complete details of the user
+const pageSize = (value) => Math.min(Math.max(Number.parseInt(value, 10) || PAGE_SIZE, 1), MAX_PAGE_SIZE);
 
-        return res.status(201).json({
-            message:"Post created successfully",
-            success:true,
-            post,
-        })
+const findPage = async (filter, req) => {
+  const limit = pageSize(req.query.limit);
+  const cursor = await olderThan(req.query.before);
+  const posts = await populatePostDetails(
+    Post.find({ ...filter, ...cursor })
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit + 1),
+  );
+  const hasMore = posts.length > limit;
+  const page = posts.slice(0, limit);
+  return { posts: page, hasMore, nextCursor: hasMore ? page[page.length - 1]._id : null };
+};
+
+/** Notifies users @mentioned in `text` (only those not already in `previous`). */
+const notifyMentions = async ({ text, previous = '', actor, post }) => {
+  const before = new Set(extractMentions(previous).map((u) => u.toLowerCase()));
+  const usernames = extractMentions(text).filter((u) => !before.has(u.toLowerCase()));
+  if (!usernames.length) return;
+  const users = await User.find({
+    username: { $in: usernames.map((u) => new RegExp(`^${escapeRegExp(u)}$`, 'i')) },
+  })
+    .select('_id')
+    .lean();
+  await Promise.all(
+    users.map((u) => notify({ recipient: u._id, actor, type: 'mention', post, text: text.slice(0, 120) })),
+  );
+};
+
+/**
+ * POST /api/v1/post/addpost — multipart: `media` (up to 10 photos/videos) or legacy `image`, plus `caption`.
+ */
+export const addNewPost = async (req, res) => {
+  const caption = typeof req.body.caption === 'string' ? req.body.caption.trim() : '';
+  const authorId = req.id;
+  const files = [...(req.files?.media || []), ...(req.files?.image || [])];
+
+  if (files.length === 0) {
+    return res.status(400).json({ success: false, message: 'Add at least one photo or video' });
+  }
+  if (caption.length > 2200) {
+    return res.status(400).json({ success: false, message: 'Captions can be at most 2200 characters' });
+  }
+  const videos = files.filter((f) => f.mimetype.startsWith('video/'));
+  if (videos.length > MAX_VIDEOS_PER_POST) {
+    return res.status(400).json({ success: false, message: 'A post can contain at most one video' });
+  }
+  const oversizedImage = files.find((f) => f.mimetype.startsWith('image/') && f.size > MAX_IMAGE_BYTES);
+  if (oversizedImage) {
+    return res.status(400).json({ success: false, message: 'Photos can be at most 10 MB each' });
+  }
+
+  // Upload in order so the carousel keeps the user's chosen order.
+  const media = [];
+  for (const file of files) {
+    if (file.mimetype.startsWith('video/')) {
+      const video = await uploadVideo(file.buffer, { folder: 'aura/posts' });
+      media.push({ type: 'video', url: video.url, poster: video.poster });
+    } else {
+      media.push({
+        type: 'image',
+        url: await uploadImage(file.buffer, { size: 1080, folder: 'aura/posts' }),
+      });
     }
-    catch(error){
-        console.log(error);
-        return res.status(500).json({
-            message: "Internal server error",
-            success: false,
-        })
-    }
-}
+  }
 
+  const post = await Post.create({
+    caption,
+    image: media[0].poster || media[0].url,
+    media,
+    hashtags: extractHashtags(caption),
+    author: authorId,
+  });
+  await User.updateOne({ _id: authorId }, { $push: { posts: post._id } });
+  await post.populate({ path: 'author', select: '-password -email -followRequests' });
+  await notifyMentions({ text: caption, actor: authorId, post: post._id });
 
-///the below one is for the feed of the instagram to see the post of the user
-export const getAllPosts = async (req, res) => { 
-    try {
+  return res.status(201).json({ success: true, message: 'Post created successfully', post });
+};
 
-        // const viewerId = req.id;
-        // authors whose posts are visible:
-        // 1) the viewer themself
-        // 2) any public user (isPrivate: false)
-        // 3) private users where viewer is in their followers  
-        const viewerId = req.id || null;
-        const [publicUserIds, privateFollowedUserIds] = await Promise.all([
-            User.find({ isPrivate: false }).distinct('_id'),
-            viewerId ? User.find({ isPrivate: true, followers: viewerId }).distinct('_id') : Promise.resolve([]),
-        ]);
+/** GET /api/v1/post/all?before=<postId>&limit=10 — the home feed, newest first, paginated. */
+export const getAllPosts = async (req, res) => {
+  const page = await findPage({ author: { $in: await visibleAuthorIds(req.id) } }, req);
+  return res.status(200).json({ success: true, message: 'Posts fetched successfully', ...page });
+};
 
-        /// this ... is a spread operator
-        const allowedAuthorIds = [
-            ...publicUserIds,
-            ...(viewerId ? [viewerId] : []),
-            ...privateFollowedUserIds,
-        ];
+/** GET /api/v1/post/tag/:tag — posts with a hashtag (only those the viewer may see). */
+export const getPostsByTag = async (req, res) => {
+  const tag = String(req.params.tag || '')
+    .replace(/^#/, '')
+    .toLowerCase()
+    .slice(0, 50);
+  if (!tag) return res.status(400).json({ success: false, message: 'Hashtag is required' });
 
-        const posts = await Post.find({ author: { $in: allowedAuthorIds } })
-            .sort({ createdAt: -1 })
-            .populate({ path: 'author', select: 'username profilePicture isPrivate' })
-            .populate({
-                path: 'comments',
-                sort: { createdAt: -1 },
-                populate: {
-                    path: 'author',
-                    select: 'username profilePicture'
-                }
-            });
+  const [page, total] = await Promise.all([
+    findPage({ hashtags: tag, author: { $in: await visibleAuthorIds(req.id) } }, req),
+    Post.countDocuments({ hashtags: tag }),
+  ]);
+  return res.status(200).json({ success: true, tag, total, ...page });
+};
 
-        return res.status(200).json({
-            message: "Posts fetched successfully",
-            success: true,
-            posts,
-        });
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({
-            message: "Internal server error",
-            success: false,
-        });
-    }
-}
+/** GET /api/v1/post/:id — a single post (e.g. opened from a notification). */
+export const getPost = async (req, res) => {
+  const post = await populatePostDetails(Post.findById(req.params.id));
+  if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
+  if (!(await canViewAuthor(req.id, post.author._id))) {
+    return res.status(403).json({ success: false, message: 'This post is from a private account' });
+  }
+  return res.status(200).json({ success: true, post });
+};
 
-
-
-//this is to see all the post of a particular user 
+/** GET /api/v1/post/userpost/all — the logged-in user's own posts. */
 export const getUserPost = async (req, res) => {
-    try {
-        const authorId = req.id;
-        
-        const posts = await Post.find({ author: authorId }).sort({ createdAt: -1 }).populate({
-            path: 'author',
-            select: 'username, profilePicture'
-        }).populate({
-            path: 'comments',
-            sort: { createdAt: -1 },
-            populate: {
-                path: 'author',
-                select: 'username, profilePicture'
-            }
-        });
-        return res.status(200).json({
-            posts,
-            success: true
-        })
-    } catch (error) {
-        console.log(error);
-    }
+  const posts = await populatePostDetails(Post.find({ author: req.id }).sort({ createdAt: -1 }));
+  return res.status(200).json({ success: true, posts });
 };
 
+/** PATCH /api/v1/post/:id — edit the caption (author only). */
+export const editPost = async (req, res) => {
+  const caption = typeof req.body.caption === 'string' ? req.body.caption.trim() : null;
+  if (caption === null) return res.status(400).json({ success: false, message: 'Caption is required' });
+  if (caption.length > 2200) {
+    return res.status(400).json({ success: false, message: 'Captions can be at most 2200 characters' });
+  }
 
-export const likePost = async (req,res)=>{
-     try {
-        const likeKrneWalaUserKiId = req.id; //logged in user ki id
-        const postId = req.params.id;  //when we integrate the id..then will send 
-        const post = await Post.findById(postId); //post ko find kar lunga
-        if (!post) return res.status(404).json({ message: 'Post not found', success: false });
-        //ab hume check karna hai ki jo user like krna chahata hai..kya usne already like kiya hua hai
+  const post = await Post.findById(req.params.id).select('author caption');
+  if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
+  if (String(post.author) !== req.id) return res.status(403).json({ success: false, message: 'Forbidden' });
 
-        //like ka logic 
-        //jo user like karega..uski id store kar lenge
-        await post.updateOne({$addToSet: { likes: likeKrneWalaUserKiId } });
-        //ye $addToSet isliye use kr rhe hai..taaki agar user ne already like kr diya hai..toh dubara na like kr paaye
-        //AddtoSet -- ye basically 2 baar like nhi hoga..--HashSet in java
-        await post.save(); //to see the updated data
+  const previous = post.caption;
+  await Post.updateOne(
+    { _id: post._id },
+    { $set: { caption, hashtags: extractHashtags(caption), editedAt: new Date() } },
+  );
+  await notifyMentions({ text: caption, previous, actor: req.id, post: post._id });
 
-        const user = await User.findById(likeKrneWalaUserKiId).select('username profilePicture');
-        //if i like my own post..toh mujhe notification na jaye
-        const postOwnerId = post.author.toString();
-        if (postOwnerId !== likeKrneWalaUserKiId) {
-            // Send notification to post author about the new like
-            const notification = {
-                type: 'like',
-                userId : likeKrneWalaUserKiId,
-                userDetails: user,
-                postId: post._id,
-                message : `${user.username} liked your post.`
-            };
-
-            const postOwnerSocketId = getReceiverSocketId(postOwnerId);
-            if (postOwnerSocketId) {
-                io.to(postOwnerSocketId).emit('notification', notification);
-            }
-        }
-
-        return res.status(200).json({ message: 'Post liked successfully', success: true });
-     }
-     catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error', success: false });
-     }
-}
-
-//the logic of both is same...bs hame push ki jagah pull karna padega
-export const dislikePost = async (req,res)=>{
-    try{
-          const likeKrneWalaUserKiId = req.id;
-        const postId = req.params.id;
-        const post = await Post.findById(postId);
-        if (!post) return res.status(404).json({ message: 'Post not found', success: false });
-
-        // dilike logic started
-        await post.updateOne({ $pull: { likes: likeKrneWalaUserKiId } });
-        await post.save();
-
-        // socketio ko frontend k baad banege...
-
-        return res.status(200).json({ message: 'Post disliked successfully', success: true });
-    }catch(error){
-        return res.status(500).json({message:'Internal server error', success:false});
-    }
+  const updated = await populatePostDetails(Post.findById(post._id));
+  return res.status(200).json({ success: true, message: 'Post updated', post: updated });
 };
 
-export const addComment = async (req,res) =>{
-    try {
-        const postId = req.params.id;
-        const commentKrneWalaUserKiId = req.id;
+/** GET /api/v1/post/:id/like */
+export const likePost = async (req, res) => {
+  const userId = req.id;
+  const post = await Post.findByIdAndUpdate(req.params.id, { $addToSet: { likes: userId } });
+  if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
 
-        const { text } = req.body; //message -- req.body se aayega
+  const alreadyLiked = post.likes.some((id) => id.toString() === userId);
+  if (!alreadyLiked) await notify({ recipient: post.author, actor: userId, type: 'like', post: post._id });
 
-        // Define blocked keywords here
-        const blockedKeywords = [
-            "sparsh", "Sparsh", "SPARSH", "badword2",
-            "Sex", "sax","porn","madarchod","bhosdike","chut","lund","randi","gandu"
-            , "chutiya","dhichod","nudes","nude","ass","gaand","randi","randiwali",
-            "gaandfat","randi","randiwali","gand","baap","bhosda","bhosdiwala","bhosdi","lund","loda","lodu","randi","randiwali",
-            "chut","chutiya","chutiyapa","madarchod","madar","madarchod","behenchod","behen","behenchodka",
-            "saala","saali","saaliyon","saalon","lund","loda","lodu","londiya","lundiyaan",
-            "maa","ma","bap","bapu","cum","aand","dhichod"
-            // Add more words as needed
-        ];
-
-        if (!text) return res.status(400).json({ message: 'text is required', success: false });
-
-        // Check for blocked keywords (case-insensitive)
-        const containsBlocked = blockedKeywords.some(word =>
-            text.toLowerCase().includes(word.toLowerCase())
-        );
-        if (containsBlocked) {
-            return res.status(400).json({ message: 'Your comment contains blocked words.', success: false });
-        }
-
-        const post = await Post.findById(postId);
-
-        const comment = await Comment.create({
-            text,
-            author: commentKrneWalaUserKiId,
-            post: postId
-        });
-
-        //now till now the comment is created and pushed in post model
-        //now we need to add it also
-
-        await comment.populate({
-            path: 'author',
-            select: "username profilePicture"
-        });
-
-        post.comments.push(comment._id);
-        await post.save();
-
-        // Send notification to post author about the new comment
-        const postOwnerId = post.author.toString();
-        const commenterId = commentKrneWalaUserKiId;
-        
-        if (postOwnerId !== commenterId) {
-            const commenter = await User.findById(commenterId).select('username profilePicture');
-            const notification = {
-                type: 'comment',
-                userId: commenterId,
-                userDetails: commenter,
-                postId: post._id,
-                message: `${commenter.username} commented on your post.`
-            };
-
-            const postOwnerSocketId = getReceiverSocketId(postOwnerId);
-            if (postOwnerSocketId) {
-                io.to(postOwnerSocketId).emit('notification', notification);
-            }
-        }
-
-        return res.status(201).json({
-            message: 'Comment Added',
-            comment,
-            success: true
-        });
-    } catch (error) {
-        console.log(error);
-    }
+  return res.status(200).json({ success: true, message: 'Post liked successfully' });
 };
 
+/** GET /api/v1/post/:id/dislike */
+export const dislikePost = async (req, res) => {
+  const post = await Post.findByIdAndUpdate(req.params.id, { $pull: { likes: req.id } });
+  if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
+  await unnotify({ recipient: post.author, actor: req.id, type: 'like', post: post._id });
 
-
-//now every post has different comments..so now i need comments of every post
-
-export const getCommentsOfPost = async (req,res) => {
-    try {
-        const postId = req.params.id;
-
-        const comments = await Comment.find({post:postId}).populate('author', 'username profilePicture');
-
-        if(!comments) return res.status(404).json({message:'No comments found for this post', success:false});
-
-        return res.status(200).json({success:true,comments});
-
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({message:'Internal server error', success:false});
-    }
+  return res.status(200).json({ success: true, message: 'Post disliked successfully' });
 };
 
+/** POST /api/v1/post/:id/comment */
+export const addComment = async (req, res) => {
+  const postId = req.params.id;
+  const authorId = req.id;
+  const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
 
+  if (!text) return res.status(400).json({ success: false, message: 'Comment text is required' });
+  if (text.length > 500) {
+    return res.status(400).json({ success: false, message: 'Comments can be at most 500 characters' });
+  }
+  if (containsBlockedWords(text)) {
+    return res.status(400).json({ success: false, message: 'Your comment contains blocked words.' });
+  }
+
+  const post = await Post.findById(postId).select('author');
+  if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
+
+  const comment = await Comment.create({ text, author: authorId, post: postId });
+  await Post.updateOne({ _id: postId }, { $push: { comments: comment._id } });
+  await comment.populate({ path: 'author', select: AUTHOR_FIELDS });
+
+  await notify({ recipient: post.author, actor: authorId, type: 'comment', post: post._id, text });
+  await notifyMentions({ text, actor: authorId, post: post._id });
+
+  return res.status(201).json({ success: true, message: 'Comment added', comment });
+};
+
+/** GET|POST /api/v1/post/:id/comment/all */
+export const getCommentsOfPost = async (req, res) => {
+  const comments = await Comment.find({ post: req.params.id })
+    .sort({ createdAt: -1 })
+    .populate('author', AUTHOR_FIELDS);
+
+  return res.status(200).json({ success: true, comments });
+};
+
+/** DELETE /api/v1/post/delete/:id — the author or the admin can delete a post. */
 export const deletePost = async (req, res) => {
-    try {
-        const postId = req.params.id;
-        const authorId = req.id; // logged-in user's id
+  const postId = req.params.id;
+  const post = await Post.findById(postId).select('author');
+  if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
 
-        const post = await Post.findById(postId);
-        if (!post) return res.status(404).json({ message: 'Post not found', success: false });
+  if (post.author.toString() !== req.id && !isAdmin(req.id)) {
+    return res.status(403).json({ success: false, message: 'Forbidden' });
+  }
 
-        // Only allow post owner or the special user
-        const SPECIAL_USER_ID = process.env.SPECIAL_USER_ID;
-        if (
-            post.author.toString() !== authorId &&
-            authorId !== process.env.SPECIAL_USER_ID
-        ) {
-            return res.status(403).json({ message: 'Forbidden', success: false });
-        }
+  await Promise.all([
+    Post.deleteOne({ _id: postId }),
+    Comment.deleteMany({ post: postId }),
+    Notification.deleteMany({ post: postId }),
+    User.updateOne({ _id: post.author }, { $pull: { posts: postId } }),
+    User.updateMany({ bookmarks: postId }, { $pull: { bookmarks: postId } }),
+  ]);
 
-        await Post.findByIdAndDelete(postId);
+  return res.status(200).json({ success: true, message: 'Post deleted' });
+};
 
-        // Remove the post id from the user's posts
-        let user = await User.findById(authorId);
-        if (user) {
-            user.posts = user.posts.filter(id => id.toString() !== postId);
-            await user.save();
-        }
+/** GET /api/v1/post/:id/bookmark — toggles a bookmark. */
+export const bookmarkPost = async (req, res) => {
+  const postId = req.params.id;
 
-        // Delete associated comments
-        await Comment.deleteMany({ post: postId });
+  const [postExists, user] = await Promise.all([
+    Post.exists({ _id: postId }),
+    User.findById(req.id).select('bookmarks'),
+  ]);
+  if (!postExists) return res.status(404).json({ success: false, message: 'Post not found' });
+  if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
-        return res.status(200).json({
-            success: true,
-            message: 'Post deleted'
-        });
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error', success: false });
-    }
-}
+  if (user.bookmarks.some((id) => id.toString() === postId)) {
+    await User.updateOne({ _id: req.id }, { $pull: { bookmarks: postId } });
+    return res.status(200).json({ success: true, type: 'unsaved', message: 'Post removed from bookmarks' });
+  }
 
-//we need to know two things..konsi post ko ham bookmark kar rahe hai..aur kon kar raha hai
-export const bookmarkPost = async (req,res) => {
-    try {
-        const postId = req.params.id;
-        const authorId = req.id;//user ki id mil jayegi yaha se 
-        const post = await Post.findById(postId);
-
-        //agar post nahi aati hai..then 
-        if(!post) return res.status(404).json({message:'Post not found', success:false});
-        
-        const user = await User.findById(authorId);
-        //now we need to find the user by its id
-
-        //user Schema me user.model me bookmarks naam ka array hai.. --we can only bookmark once
-        if(user.bookmarks.includes(post._id)){
-            // already bookmarked -> remove from the bookmark
-            await user.updateOne({$pull:{bookmarks:post._id}});//bookmarks wale array me se remove karna hai
-            await user.save();
-            return res.status(200).json({type:'unsaved', message:'Post removed from bookmark', success:true});
-
-        }else{
-            // bookmark krna pdega
-            await user.updateOne({$addToSet:{bookmarks:post._id}});
-            await user.save();
-            return res.status(200).json({type:'saved', message:'Post bookmarked', success:true});
-        }
-
-    } catch (error) {
-        console.log(error);
-    }
-}
+  await User.updateOne({ _id: req.id }, { $addToSet: { bookmarks: postId } });
+  return res.status(200).json({ success: true, type: 'saved', message: 'Post bookmarked' });
+};

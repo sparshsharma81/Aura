@@ -1,19 +1,16 @@
-import mongoose from "mongoose";
-const conversationSchema = new mongoose.Schema({
-    //conversation me participants involve hote hai
-    participants: [{
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
-        //now it can have one or multiple users..so we just create array
-    }],
-    //participants se ye hoga ki example k liye 2 user hai..to unke bich k saare message ki
-    //list chahiye mujhe 
+import mongoose from 'mongoose';
 
-    messages : [{
-        type: mongoose.Schema.Types.ObjectId,
-        ref : 'Message'
-        //
-    }]
+const { ObjectId } = mongoose.Schema.Types;
 
-})
+const conversationSchema = new mongoose.Schema(
+  {
+    participants: [{ type: ObjectId, ref: 'User' }],
+    messages: [{ type: ObjectId, ref: 'Message' }],
+    lastMessage: { type: ObjectId, ref: 'Message', default: null },
+  },
+  { timestamps: true },
+);
+
+conversationSchema.index({ participants: 1, updatedAt: -1 });
+
 export const Conversation = mongoose.model('Conversation', conversationSchema);

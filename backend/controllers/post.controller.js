@@ -38,7 +38,7 @@ const canViewAuthor = async (viewerId, authorId) => {
   if (String(viewerId) === String(authorId)) return true;
   const author = await User.findById(authorId).select('isPrivate followers').lean();
   if (!author) return false;
-  return !author.isPrivate || author.followers.some((id) => String(id) === String(viewerId));
+  return !author.isPrivate || (author.followers || []).some((id) => String(id) === String(viewerId));
 };
 
 /** Cursor pagination: posts older than the post `before` (stable for equal timestamps). */

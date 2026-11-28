@@ -144,12 +144,13 @@ export const getProfile = async (req, res) => {
   if (isOwnProfile) query = query.populate({ path: 'bookmarks', ...populatedPostFields });
   const user = (await query).toObject();
 
-  user.postsCount = base.posts.length;
+  // Accounts created before a field existed don't have it in the database (lean() skips schema defaults).
+  user.postsCount = base.posts?.length || 0;
   if (locked) user.posts = [];
   if (!isOwnProfile) user.bookmarks = []; // saved posts are private, like on Instagram
   user.isLocked = locked;
   user.requested = includesId(base.followRequests, req.id);
-  if (isOwnProfile) user.followRequestsCount = base.followRequests.length;
+  if (isOwnProfile) user.followRequestsCount = base.followRequests?.length || 0;
 
   return res.status(200).json({ success: true, message: 'User profile fetched successfully', user });
 };

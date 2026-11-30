@@ -87,20 +87,21 @@ people you follow.
 | `GET`    | `/:id/viewers` | — (author only)                                                 | `viewers`: `[{ user, viewedAt }]`                                                                                                             |
 | `DELETE` | `/:id`         | — (author or admin)                                             | —                                                                                                                                             |
 
-## Private accounts & rotating codes
+## Private accounts & codes
 
-Codes are **TOTP** (like authenticator apps): 6 digits, a new one every 60 seconds, the previous/next
-minute also accepted. 5 wrong attempts lock that person out for 15 minutes.
+Codes are simple numbers. Each private account owner chooses a **follow code** (4–8 digits), stored hashed;
+the **Explore code** is `ACCESS_CODE` from `.env`. 5 wrong attempts lock that person out for 15 minutes.
 
-| Method | Path                                             | Notes                                                                                                                                |
-| ------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST` | `/user/followorunfollow/:id`                     | Private account: no body → `type: 'requested'` (again → `'request_cancelled'`); `{ code }` with the owner's live code → `'followed'` |
-| `GET`  | `/user/me/follow-code`                           | Your live follow code `{ code, expiresIn, step }` (owner only)                                                                       |
-| `POST` | `/user/me/follow-code/reset`                     | New secret; codes already shared stop working                                                                                        |
-| `GET`  | `/user/follow-requests`                          | Pending requests                                                                                                                     |
-| `POST` | `/user/follow-requests/:id/approve` · `/decline` | Approving notifies the requester                                                                                                     |
-| `GET`  | `/user/by-username/:username`                    | Resolves `@mentions`                                                                                                                 |
-| `GET`  | `/security/explore-code`                         | Admin only: the live Explore code                                                                                                    |
+| Method   | Path                                             | Notes                                                                                                                           |
+| -------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/user/followorunfollow/:id`                     | Private account: no body → `type: 'requested'` (again → `'request_cancelled'`); `{ code }` with the owner's code → `'followed'` |
+| `GET`    | `/user/me/follow-code`                           | `{ hasCode }` (the code itself is never returned)                                                                               |
+| `PUT`    | `/user/me/follow-code`                           | `{ code }` — set or change your follow code (4–8 digits)                                                                        |
+| `DELETE` | `/user/me/follow-code`                           | Turn following-by-code off (requests still work)                                                                                |
+| `GET`    | `/user/follow-requests`                          | Pending requests                                                                                                                |
+| `POST`   | `/user/follow-requests/:id/approve` · `/decline` | Approving notifies the requester                                                                                                |
+| `GET`    | `/user/by-username/:username`                    | Resolves `@mentions`                                                                                                            |
+| `GET`    | `/security/explore-code`                         | Admin only: the Explore code                                                                                                    |
 
 `GET /user/:id/profile` of a private account you don't follow returns `isLocked: true`, `postsCount`, and no
 posts. Making an account public accepts all pending requests.

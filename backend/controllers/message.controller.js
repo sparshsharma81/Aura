@@ -5,6 +5,7 @@ import { Message } from '../models/message.model.js';
 import { Story } from '../models/story.model.js';
 import { User } from '../models/user.model.js';
 import { emitToUser } from '../socket/socket.js';
+import { getRelationshipFilters, isBlockedBetween } from '../utils/blocking.js';
 import { createMessage } from '../utils/chatMessages.js';
 import { uploadImage } from '../utils/cloudinary.js';
 
@@ -50,6 +51,9 @@ export const sendMessage = async (req, res) => {
   }
   if (senderId === receiverId) {
     return res.status(400).json({ success: false, message: 'You cannot message yourself' });
+  }
+  if (await isBlockedBetween(senderId, receiverId)) {
+    return res.status(403).json({ success: false, message: "You can't message this account" });
   }
   if (!(await User.exists({ _id: receiverId }))) {
     return res.status(404).json({ success: false, message: 'User not found' });
@@ -179,10 +183,11 @@ export const getConversations = async (req, res) => {
     (await Message.find({ _id: { $in: lastIds } }).lean()).map((m) => [String(m._id), m]),
   );
 
+  const { hidden } = await getRelationshipFilters(req.id);
   const inbox = conversations
     .map((c) => {
       const user = c.participants.find((p) => p && String(p._id) !== req.id);
-      if (!user) return null; // the other person deleted their account
+      if (!user || hidden.has(String(user._id))) return null; // deleted account, or blocked
       const lastMessage = lastMessages.get(String(lastIdOf(c))) || null;
       return {
         _id: c._id,

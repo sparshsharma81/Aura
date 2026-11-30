@@ -99,7 +99,7 @@ const SuggestedBox = () => {
               </span>
               <button
                 onClick={() => handleFollow(suggested?._id, suggested?.username)}
-                className="mt-2 w-full bg-[#3BADF8] hover:bg-[#3495d6] text-white text-xs font-bold py-1 rounded transition"
+                className="mt-2 w-full bg-[#0095F6] hover:bg-[#1877c9] text-white text-xs font-bold py-1 rounded transition"
               >
                 Follow
               </button>

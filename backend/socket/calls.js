@@ -1,4 +1,5 @@
 import { User } from '../models/user.model.js';
+import { isBlockedBetween } from '../utils/blocking.js';
 import { createMessage } from '../utils/chatMessages.js';
 
 /**
@@ -65,6 +66,10 @@ export const registerCallHandlers = (socket, { emitToUser, isOnline }) => {
   socket.on('call:invite', async (payload) => {
     const { to, callId, type } = asObject(payload);
     if (!isValidId(to) || !isValidId(callId) || !CALL_TYPES.has(type) || to === userId) return;
+    if (await isBlockedBetween(userId, to).catch(() => true)) {
+      socket.emit('call:unavailable', { callId, to });
+      return;
+    }
 
     if (!isOnline(to)) {
       socket.emit('call:unavailable', { callId, to });

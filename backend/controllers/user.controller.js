@@ -8,16 +8,17 @@ import { Conversation } from '../models/conversation.model.js';
 import { Message } from '../models/message.model.js';
 import { Notification } from '../models/notification.model.js';
 import { Post } from '../models/post.model.js';
+import { Report } from '../models/report.model.js';
 import { Story } from '../models/story.model.js';
 import { User } from '../models/user.model.js';
 import { uploadImage } from '../utils/cloudinary.js';
-import { ACCESS_ERRORS, checkRotatingCode, sendAccessError } from '../utils/accessCode.js';
+import { ACCESS_ERRORS, checkCode, normalizeCode, sendAccessError } from '../utils/accessCode.js';
 import { baseCookieOptions, UNLOCK_COOKIE } from '../utils/cookies.js';
+import { getRelationshipFilters, isBlockedBetween } from '../utils/blocking.js';
 import { escapeRegExp } from '../utils/moderation.js';
 import { notify, unnotify } from '../utils/notify.js';
-import { currentTotp, generateTotpSecret } from '../utils/totp.js';
 
-const PUBLIC_USER_FIELDS = '-password -email -followRequests';
+const PUBLIC_USER_FIELDS = '-password -email -followRequests -blocked -muted';
 const MIN_PASSWORD_LENGTH = 6;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -116,15 +117,8 @@ const establishFollow = (followerId, targetId) =>
     ),
   ]);
 
-/** Returns the user's follow-code secret, creating one if needed. */
-const ensureFollowCodeSecret = async (userId) => {
-  const user = await User.findById(userId).select('+followCodeSecret').lean();
-  if (!user) return null;
-  if (user.followCodeSecret) return user.followCodeSecret;
-  const secret = generateTotpSecret();
-  await User.updateOne({ _id: userId }, { $set: { followCodeSecret: secret } });
-  return secret;
-};
+/** Follow codes are numbers the owner chooses (4–8 digits). */
+const FOLLOW_CODE_PATTERN = /^\d{4,8}$/;
 
 /**
  * GET /api/v1/user/:id/profile
@@ -132,13 +126,39 @@ const ensureFollowCodeSecret = async (userId) => {
  */
 export const getProfile = async (req, res) => {
   const isOwnProfile = req.params.id === req.id;
-  const base = await User.findById(req.params.id).select('isPrivate followers followRequests posts').lean();
+  const base = await User.findById(req.params.id)
+    .select('isPrivate followers followRequests posts blocked')
+    .lean();
   if (!base) return res.status(404).json({ success: false, message: 'User not found' });
+
+  // Blocked by them: the profile simply isn't available (like Instagram).
+  if (!isOwnProfile && includesId(base.blocked, req.id)) {
+    return res.status(404).json({ success: false, message: "Sorry, this page isn't available." });
+  }
+  // Blocked by you: show only the header with an Unblock option.
+  const blockedByMe = !isOwnProfile && Boolean(await User.exists({ _id: req.id, blocked: req.params.id }));
+  if (blockedByMe) {
+    const header = await User.findById(req.params.id).select('username profilePicture').lean();
+    return res.status(200).json({
+      success: true,
+      user: {
+        ...header,
+        posts: [],
+        bookmarks: [],
+        followers: [],
+        following: [],
+        postsCount: 0,
+        isLocked: true,
+        blockedByMe: true,
+      },
+    });
+  }
+  const mutedByMe = !isOwnProfile && Boolean(await User.exists({ _id: req.id, muted: req.params.id }));
 
   const locked = base.isPrivate && !isOwnProfile && !includesId(base.followers, req.id);
 
   let query = User.findById(req.params.id).select(
-    isOwnProfile ? '-password -followRequests' : PUBLIC_USER_FIELDS,
+    isOwnProfile ? '-password -followRequests -blocked -muted' : PUBLIC_USER_FIELDS,
   );
   if (!locked) query = query.populate({ path: 'posts', ...populatedPostFields });
   if (isOwnProfile) query = query.populate({ path: 'bookmarks', ...populatedPostFields });
@@ -149,6 +169,7 @@ export const getProfile = async (req, res) => {
   if (locked) user.posts = [];
   if (!isOwnProfile) user.bookmarks = []; // saved posts are private, like on Instagram
   user.isLocked = locked;
+  user.mutedByMe = mutedByMe;
   user.requested = includesId(base.followRequests, req.id);
   if (isOwnProfile) user.followRequestsCount = base.followRequests?.length || 0;
 
@@ -193,7 +214,6 @@ export const editProfile = async (req, res) => {
       ),
     );
   }
-  if (user.isPrivate) await ensureFollowCodeSecret(user._id);
 
   const fresh = await User.findById(req.id).select('-password -followRequests');
   return res.status(200).json({ success: true, message: 'Profile updated successfully', user: fresh });
@@ -201,7 +221,8 @@ export const editProfile = async (req, res) => {
 
 /** GET /api/v1/user/suggested */
 export const getSuggestedUsers = async (req, res) => {
-  const users = await User.find({ _id: { $ne: req.id } })
+  const { hidden } = await getRelationshipFilters(req.id);
+  const users = await User.find({ _id: { $ne: req.id, $nin: [...hidden] } })
     .select(PUBLIC_USER_FIELDS)
     .limit(15);
 
@@ -214,12 +235,15 @@ export const searchUsers = async (req, res) => {
     .trim()
     .slice(0, 50);
 
-  const filter = { _id: { $ne: req.id } };
+  // Hide people who blocked you; keep people YOU blocked (marked) so you can find and unblock them.
+  const { blockedMe, blockedByMe } = await getRelationshipFilters(req.id);
+  const filter = { _id: { $ne: req.id, $nin: [...blockedMe] } };
   if (query) filter.username = { $regex: escapeRegExp(query), $options: 'i' };
 
   // ?limit=N (max 200) lets the chat page list everyone; the search box keeps the default of 20.
   const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 200);
-  const users = await User.find(filter).select(PUBLIC_USER_FIELDS).sort({ username: 1 }).limit(limit);
+  const found = await User.find(filter).select(PUBLIC_USER_FIELDS).sort({ username: 1 }).limit(limit).lean();
+  const users = found.map((u) => ({ ...u, blockedByMe: blockedByMe.has(String(u._id)) }));
 
   return res.status(200).json({
     success: true,
@@ -267,10 +291,13 @@ export const followOrUnfollowUser = async (req, res) => {
   const targetId = req.params.id;
 
   if (me === targetId) return res.status(400).json({ success: false, message: 'You cannot follow yourself' });
+  if (await isBlockedBetween(me, targetId)) {
+    return res.status(403).json({ success: false, message: "You can't follow this account" });
+  }
 
   const [currentUser, target] = await Promise.all([
     User.findById(me).select('following').lean(),
-    User.findById(targetId).select('username isPrivate followRequests +followCodeSecret').lean(),
+    User.findById(targetId).select('username isPrivate followRequests +followCodeHash').lean(),
   ]);
   if (!currentUser || !target) return res.status(404).json({ success: false, message: 'User not found' });
 
@@ -299,14 +326,16 @@ export const followOrUnfollowUser = async (req, res) => {
   }
 
   if (target.isPrivate) {
-    if (!target.followCodeSecret) {
+    if (!target.followCodeHash) {
       return res.status(403).json({
         success: false,
         code: ACCESS_ERRORS.NOT_CONFIGURED,
-        message: `@${target.username} hasn't set up a follow code yet. Send a follow request instead.`,
+        message: `@${target.username} hasn't set a follow code. Send a follow request instead.`,
       });
     }
-    const result = checkRotatingCode(me, `follow:${targetId}`, target.followCodeSecret, code);
+    const result = await checkCode(me, `follow:${targetId}`, code, (value) =>
+      bcrypt.compare(value, target.followCodeHash),
+    );
     if (!result.ok) return sendAccessError(res, result);
   }
 
@@ -349,18 +378,28 @@ export const declineFollowRequest = async (req, res) => {
   return res.status(200).json({ success: true, message: 'Follow request declined' });
 };
 
-/** GET /api/v1/user/me/follow-code — your live follow code (only you can see it). */
+/** GET /api/v1/user/me/follow-code — whether you have set a follow code (the code itself is never shown). */
 export const getMyFollowCode = async (req, res) => {
-  const secret = await ensureFollowCodeSecret(req.id);
-  if (!secret) return res.status(404).json({ success: false, message: 'User not found' });
-  return res.status(200).json({ success: true, ...currentTotp(secret) });
+  const me = await User.findById(req.id).select('+followCodeHash').lean();
+  if (!me) return res.status(404).json({ success: false, message: 'User not found' });
+  return res.status(200).json({ success: true, hasCode: Boolean(me.followCodeHash) });
 };
 
-/** POST /api/v1/user/me/follow-code/reset — invalidates codes you already shared. */
-export const resetMyFollowCode = async (req, res) => {
-  const secret = generateTotpSecret();
-  await User.updateOne({ _id: req.id }, { $set: { followCodeSecret: secret } });
-  return res.status(200).json({ success: true, message: 'Follow code reset', ...currentTotp(secret) });
+/** PUT /api/v1/user/me/follow-code — body: { code } (4–8 digits). Replaces any previous code. */
+export const setMyFollowCode = async (req, res) => {
+  const code = normalizeCode(req.body?.code);
+  if (!FOLLOW_CODE_PATTERN.test(code)) {
+    return res.status(400).json({ success: false, message: 'Your follow code must be 4 to 8 digits.' });
+  }
+  const followCodeHash = await bcrypt.hash(code, 10);
+  await User.updateOne({ _id: req.id }, { $set: { followCodeHash } });
+  return res.status(200).json({ success: true, hasCode: true, message: 'Follow code saved' });
+};
+
+/** DELETE /api/v1/user/me/follow-code — turn following-by-code off (requests still work). */
+export const removeMyFollowCode = async (req, res) => {
+  await User.updateOne({ _id: req.id }, { $set: { followCodeHash: null } });
+  return res.status(200).json({ success: true, hasCode: false, message: 'Follow code removed' });
 };
 
 /**
@@ -416,6 +455,11 @@ export const removeUser = async (req, res) => {
         { session },
       );
       await Story.deleteMany({ author: userIdToRemove }, { session });
+      await User.updateMany({}, { $pull: { blocked: userIdToRemove, muted: userIdToRemove } }, { session });
+      await Report.deleteMany(
+        { $or: [{ reporter: userIdToRemove }, { targetUser: userIdToRemove }] },
+        { session },
+      );
       await Notification.deleteMany(
         { $or: [{ recipient: userIdToRemove }, { actor: userIdToRemove }] },
         { session },

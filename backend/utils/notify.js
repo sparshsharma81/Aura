@@ -2,6 +2,8 @@ import { Notification } from '../models/notification.model.js';
 import { User } from '../models/user.model.js';
 import { emitToUser } from '../socket/socket.js';
 
+import { isBlockedBetween } from './blocking.js';
+
 const ACTOR_FIELDS = 'username profilePicture';
 
 const MESSAGES = {
@@ -38,6 +40,7 @@ export const serializeNotification = (doc, actor) => ({
  */
 export const notify = async ({ recipient, actor, type, post = null, text = '' }) => {
   if (!recipient || !actor || String(recipient) === String(actor)) return null;
+  if (await isBlockedBetween(recipient, actor)) return null;
 
   const filter = { recipient, actor, type, ...(type === 'like' ? { post } : {}) };
   const update = { recipient, actor, type, post, text: String(text).slice(0, 200), read: false };

@@ -1,5 +1,18 @@
 import axios from 'axios';
-import { Bookmark, Copy, Grid3x3, Heart, KeyRound, Lock, MessageCircle, UserPlus, Video } from 'lucide-react';
+import {
+  Ban,
+  Bookmark,
+  Copy,
+  Grid3x3,
+  Heart,
+  KeyRound,
+  Lock,
+  MessageCircle,
+  MoreHorizontal,
+  UserPlus,
+  Video,
+  VolumeX,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -7,6 +20,7 @@ import { toast } from 'sonner';
 
 import useFollowToggle from '@/hooks/useFollowToggle';
 import useGetUserProfile from '@/hooks/useGetUserProfile';
+import useSafetyActions from '@/hooks/useSafetyActions';
 import useSecurityCode from '@/hooks/useSecurityCode';
 import { getErrorMessage } from '@/lib/api';
 import { ADMIN_USER_ID, API_URL } from '@/lib/config';
@@ -15,10 +29,12 @@ import { setSelectedPost } from '@/redux/postSlice';
 
 import CommentDialog from './CommentDialog';
 import FollowListDialog from './FollowListDialog';
-import LiveCodeCard from './LiveCodeCard';
+import FollowCodeCard from './FollowCodeCard';
+import ReportDialog from './safety/ReportDialog';
 import SuggestedBox from './SuggestedBox';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import { Button } from './ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 
 const Profile = () => {
   const { id: userId } = useParams();
@@ -31,6 +47,9 @@ const Profile = () => {
 
   const [activeTab, setActiveTab] = useState('posts');
   const [busy, setBusy] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const { toggleBlock, toggleMute } = useSafetyActions();
   const [commentDialogOpen, setCommentDialogOpen] = useState(false);
   const [followersOpen, setFollowersOpen] = useState(false);
   const [followingOpen, setFollowingOpen] = useState(false);
@@ -72,7 +91,7 @@ const Profile = () => {
   const followWithCode = async () => {
     const res = await promptSecurityCode({
       title: `Follow @${userProfile.username}`,
-      description: `Ask @${userProfile.username} for their current follow code. It changes every minute.`,
+      description: `Type the follow code @${userProfile.username} shared with you.`,
       confirmLabel: 'Follow',
       submit: (code) => toggleFollow(userProfile._id, userProfile.username, { code }),
     });
@@ -129,6 +148,35 @@ const Profile = () => {
     </Button>
   );
 
+  const unblock = async () => {
+    const result = await toggleBlock(userProfile, { confirm: false });
+    if (result === false) await refresh();
+  };
+
+  if (userProfile.blockedByMe) {
+    return (
+      <div className="flex flex-col items-center text-center gap-3 py-16 px-4">
+        <Avatar className="h-24 w-24 opacity-60">
+          <AvatarImage src={userProfile.profilePicture} alt="" className="object-cover" />
+          <AvatarFallback>
+            <img src="/profile.jpeg" alt="" className="w-full h-full object-cover" />
+          </AvatarFallback>
+        </Avatar>
+        <h1 className="text-xl font-semibold">@{userProfile.username}</h1>
+        <p className="text-gray-500 max-w-xs">
+          You blocked this account. They can&apos;t see your profile, posts or stories, or message or call
+          you.
+        </p>
+        <Button onClick={unblock} className="bg-[#0095F6] hover:bg-[#1877c9]">
+          Unblock
+        </Button>
+        <Link to="/account/edit" className="text-sm text-gray-500 hover:underline">
+          Manage blocked accounts
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <div className="flex max-w-4xl justify-center mx-auto">
       <div className="flex flex-col gap-8 sm:gap-12 p-4 sm:p-6 w-full">
@@ -149,6 +197,11 @@ const Profile = () => {
                 {userProfile.isPrivate && (
                   <Lock size={14} className="text-gray-500" aria-label="Private account" />
                 )}
+                {userProfile.mutedByMe && (
+                  <span className="text-xs font-normal text-gray-500 flex items-center gap-1">
+                    <VolumeX size={12} /> Muted
+                  </span>
+                )}
               </span>
               {isOwnProfile ? (
                 <>
@@ -164,6 +217,14 @@ const Profile = () => {
               ) : (
                 <>
                   {followButton}
+                  <Button
+                    onClick={() => setMenuOpen(true)}
+                    variant="secondary"
+                    className="h-8 px-2"
+                    aria-label="More options"
+                  >
+                    <MoreHorizontal size={18} />
+                  </Button>
                   <Button onClick={openChat} variant="secondary" className="h-8">
                     Message
                   </Button>
@@ -193,12 +254,7 @@ const Profile = () => {
         {/* Owner of a private account: live follow code + requests */}
         {isOwnProfile && userProfile.isPrivate && (
           <div className="grid sm:grid-cols-2 gap-3 -mt-2">
-            <LiveCodeCard
-              title="Your follow code"
-              description="Share it with people you trust: they can follow you instantly. It changes every minute."
-              endpoint="/api/v1/user/me/follow-code"
-              resetEndpoint="/api/v1/user/me/follow-code/reset"
-            />
+            <FollowCodeCard />
             <Link
               to="/notifications"
               className="rounded-xl border border-gray-200 bg-gray-50 p-4 flex items-center gap-3 hover:bg-gray-100"
@@ -225,8 +281,8 @@ const Profile = () => {
               </div>
               <p className="font-semibold text-lg">This account is private</p>
               <p className="text-sm text-gray-500 max-w-xs">
-                Send a follow request for @{userProfile.username} to approve, or enter their live follow code
-                to see their posts right away.
+                Send a follow request for @{userProfile.username} to approve, or type their follow code to see
+                their posts right away.
               </p>
               <div className="flex flex-col sm:flex-row gap-2 mt-2 w-full max-w-xs sm:max-w-none sm:w-auto">
                 {requested ? (
@@ -251,14 +307,14 @@ const Profile = () => {
             <>
               <div className="flex items-center justify-center gap-10 sm:gap-14 text-xs font-semibold tracking-widest">
                 <button
-                  className={`py-3 flex items-center gap-1.5 border-t ${activeTab === 'posts' ? 'border-black' : 'border-transparent text-gray-400'}`}
+                  className={`py-3 flex items-center gap-1.5 border-t ${activeTab === 'posts' ? 'border-black' : 'border-transparent text-gray-500'}`}
                   onClick={() => setActiveTab('posts')}
                 >
                   <Grid3x3 size={14} /> POSTS
                 </button>
                 {isOwnProfile && (
                   <button
-                    className={`py-3 flex items-center gap-1.5 border-t ${activeTab === 'saved' ? 'border-black' : 'border-transparent text-gray-400'}`}
+                    className={`py-3 flex items-center gap-1.5 border-t ${activeTab === 'saved' ? 'border-black' : 'border-transparent text-gray-500'}`}
                     onClick={() => setActiveTab('saved')}
                   >
                     <Bookmark size={14} /> SAVED
@@ -309,6 +365,52 @@ const Profile = () => {
       </div>
 
       <CommentDialog open={commentDialogOpen} setOpen={setCommentDialogOpen} scopePosts={displayedPosts} />
+      <Dialog open={menuOpen} onOpenChange={setMenuOpen}>
+        <DialogContent className="sm:max-w-sm p-0 overflow-hidden" showCloseButton={false}>
+          <DialogTitle className="sr-only">Options for @{userProfile.username}</DialogTitle>
+          <DialogDescription className="sr-only">Report, mute or block this account</DialogDescription>
+          <div className="flex flex-col divide-y text-sm">
+            <button
+              className="py-3.5 text-red-600 font-semibold"
+              onClick={() => {
+                setMenuOpen(false);
+                setReportOpen(true);
+              }}
+            >
+              Report
+            </button>
+            <button
+              className="py-3.5 flex items-center justify-center gap-2"
+              onClick={async () => {
+                setMenuOpen(false);
+                const muted = await toggleMute(userProfile);
+                if (muted !== null) dispatch(setUserProfile({ ...userProfile, mutedByMe: muted }));
+              }}
+            >
+              <VolumeX size={16} /> {userProfile.mutedByMe ? 'Unmute' : 'Mute'}
+            </button>
+            <button
+              className="py-3.5 flex items-center justify-center gap-2 text-red-600"
+              onClick={async () => {
+                setMenuOpen(false);
+                if (await toggleBlock(userProfile)) await refresh();
+              }}
+            >
+              <Ban size={16} /> Block
+            </button>
+            <button className="py-3.5" onClick={() => setMenuOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <ReportDialog
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+        targetType="user"
+        targetId={userProfile._id}
+        label="account"
+      />
       <FollowListDialog
         open={followersOpen}
         setOpen={setFollowersOpen}

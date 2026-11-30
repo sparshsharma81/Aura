@@ -18,6 +18,7 @@ import exploreRoute from './routes/explore.route.js';
 import messageRoute from './routes/message.route.js';
 import notificationRoute from './routes/notification.route.js';
 import postRoute from './routes/post.route.js';
+import safetyRoute from './routes/safety.route.js';
 import securityRoute from './routes/security.route.js';
 import storyRoute from './routes/story.route.js';
 import userRoute from './routes/user.route.js';
@@ -73,6 +74,7 @@ app.use('/api/v1/explore', exploreRoute);
 app.use('/api/v1/call', callRoute);
 app.use('/api/v1/story', storyRoute);
 app.use('/api/v1/notifications', notificationRoute);
+app.use('/api/v1/safety', safetyRoute);
 app.use('/api', notFoundHandler);
 
 // Frontend (production build). In development the Vite dev server serves the UI.

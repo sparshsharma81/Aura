@@ -7,7 +7,7 @@ import { getErrorMessage } from '@/lib/api';
 import { API_URL } from '@/lib/config';
 import { needsSecurityCode } from '@/lib/securityCode';
 
-import LiveCodeCard from './LiveCodeCard';
+import AdminExploreCode from './AdminExploreCode';
 import { Button } from './ui/button';
 
 const PAGE_SIZE = 12;
@@ -24,7 +24,7 @@ const Tile = ({ item, onOpen }) => {
     >
       {state === 'loading' && <span className="absolute inset-0 animate-pulse bg-gray-200" />}
       {state === 'error' ? (
-        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-gray-400 text-xs">
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-gray-500 text-xs">
           <ImageOff size={20} /> Unavailable
         </span>
       ) : (
@@ -108,7 +108,7 @@ const Explore = () => {
   const requestUnlock = useCallback(async () => {
     const ok = await promptSecurityCode({
       title: 'Explore is protected',
-      description: 'Enter the current Explore code (it changes every minute). Ask the admin for it.',
+      description: 'Type the Explore code to continue.',
       confirmLabel: 'Unlock',
       submit: (code) =>
         axios.post(
@@ -168,18 +168,8 @@ const Explore = () => {
           <Lock className="h-9 w-9 text-gray-500" />
         </div>
         <h1 className="text-2xl font-bold">Explore is locked</h1>
-        <p className="text-gray-500 max-w-sm">
-          Enter the live Explore code to see this page. The code changes every minute, so ask the admin for
-          the current one.
-        </p>
-        {isAdmin && (
-          <LiveCodeCard
-            className="w-full max-w-sm text-left"
-            title="Explore code (admin)"
-            description="Only you can see this. Share it with people who should access Explore."
-            endpoint="/api/v1/security/explore-code"
-          />
-        )}
+        <p className="text-gray-500 max-w-sm">Type the Explore code to see this page.</p>
+        {isAdmin && <AdminExploreCode className="w-full max-w-sm text-left" />}
         <Button onClick={requestUnlock} className="bg-[#0095F6] hover:bg-[#1877c9]">
           Enter security code
         </Button>
@@ -227,6 +217,7 @@ const Explore = () => {
           className="fixed inset-0 z-50 bg-black/85 flex flex-col items-center justify-center p-4"
           onClick={() => setViewing(null)}
           role="dialog"
+          data-keep-colors
           aria-label="Image"
         >
           <button

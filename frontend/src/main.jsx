@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { ThemeProvider } from 'next-themes';
 import { Provider } from 'react-redux';
 import { persistStore } from 'redux-persist';
 import { PersistGate } from 'redux-persist/integration/react';
@@ -16,13 +17,21 @@ const persistor = persistStore(store);
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <Provider store={store}>
-      <PersistGate loading={null} persistor={persistor}>
-        <SecurityCodeProvider>
-          <App />
-        </SecurityCodeProvider>
-        <Toaster position="top-center" />
-      </PersistGate>
-    </Provider>
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem
+      storageKey="aura-theme"
+      disableTransitionOnChange
+    >
+      <Provider store={store}>
+        <PersistGate loading={null} persistor={persistor}>
+          <SecurityCodeProvider>
+            <App />
+          </SecurityCodeProvider>
+          <Toaster position="top-center" />
+        </PersistGate>
+      </Provider>
+    </ThemeProvider>
   </React.StrictMode>,
 );

@@ -6,6 +6,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 
+import useSafetyActions from '@/hooks/useSafetyActions';
 import { getErrorMessage } from '@/lib/api';
 import { ADMIN_USER_ID, API_URL } from '@/lib/config';
 import { postMedia } from '@/lib/media';
@@ -13,6 +14,7 @@ import { formatShortAgo } from '@/lib/time';
 import { setPosts, setSelectedPost, updatePost } from '@/redux/postSlice';
 
 import CommentDialog from './CommentDialog';
+import ReportDialog from './safety/ReportDialog';
 import MediaCarousel from './MediaCarousel';
 import RichText from './RichText';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
@@ -33,6 +35,8 @@ const Post = ({ post }) => {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const { toggleBlock, toggleMute } = useSafetyActions();
   const [draftCaption, setDraftCaption] = useState(post.caption || '');
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -162,7 +166,7 @@ const Post = ({ post }) => {
           <Link to={`/profile/${post.author?._id}`} className="font-semibold text-sm truncate">
             {post.author?.username}
           </Link>
-          <span className="text-gray-400 text-sm">• {formatShortAgo(post.createdAt)}</span>
+          <span className="text-gray-500 text-sm">• {formatShortAgo(post.createdAt)}</span>
           {isAuthor && <Badge variant="secondary">Author</Badge>}
         </div>
         <button onClick={() => setMenuOpen(true)} aria-label="Post options" className="p-1">
@@ -223,7 +227,7 @@ const Post = ({ post }) => {
                 more
               </button>
             )}
-            {post.editedAt && <span className="text-gray-400 text-xs ml-1">(edited)</span>}
+            {post.editedAt && <span className="text-gray-500 text-xs ml-1">(edited)</span>}
           </p>
         )}
         {comments.length > 0 && (
@@ -278,6 +282,37 @@ const Post = ({ post }) => {
                 <Trash2 size={16} /> Delete
               </button>
             )}
+            {!isAuthor && (
+              <>
+                <button
+                  className="py-3.5 text-red-600 font-semibold"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setReportOpen(true);
+                  }}
+                >
+                  Report
+                </button>
+                <button
+                  className="py-3.5"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    toggleMute(post.author);
+                  }}
+                >
+                  Mute @{post.author?.username}
+                </button>
+                <button
+                  className="py-3.5 text-red-600"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    toggleBlock(post.author);
+                  }}
+                >
+                  Block @{post.author?.username}
+                </button>
+              </>
+            )}
             <button className="py-3.5" onClick={copyLink}>
               Copy link
             </button>
@@ -291,6 +326,14 @@ const Post = ({ post }) => {
         </DialogContent>
       </Dialog>
 
+      <ReportDialog
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+        targetType="post"
+        targetId={post._id}
+        label="post"
+      />
+
       {/* Edit caption */}
       <Dialog open={editOpen} onOpenChange={(value) => !saving && setEditOpen(value)}>
         <DialogContent className="sm:max-w-md">
@@ -303,7 +346,7 @@ const Post = ({ post }) => {
             rows={5}
             className="focus-visible:ring-transparent"
           />
-          <div className="flex items-center justify-between text-xs text-gray-400">
+          <div className="flex items-center justify-between text-xs text-gray-500">
             <span>{draftCaption.length}/2200</span>
             <div className="flex gap-2">
               <Button variant="secondary" onClick={() => setEditOpen(false)} disabled={saving}>

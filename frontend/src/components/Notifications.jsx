@@ -148,7 +148,7 @@ const Notifications = () => {
         {(n.type === 'comment' || n.type === 'mention') && n.text && (
           <span className="text-gray-700"> {n.text}</span>
         )}
-        <span className="text-gray-400 ml-1">{formatShortAgo(n.createdAt)}</span>
+        <span className="text-gray-500 ml-1">{formatShortAgo(n.createdAt)}</span>
       </div>
       {n.type === 'follow_request' && n.requestPending ? (
         <FollowRequestActions item={n} onDone={(action) => resolveRequest(n, action)} />
@@ -165,7 +165,7 @@ const Notifications = () => {
       <h1 className="text-xl font-bold px-4 mb-4">Notifications</h1>
 
       {loading ? (
-        <div className="flex justify-center py-16 text-gray-400">
+        <div className="flex justify-center py-16 text-gray-500">
           <Loader2 className="h-6 w-6 animate-spin" />
         </div>
       ) : items.length === 0 ? (

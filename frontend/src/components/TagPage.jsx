@@ -85,7 +85,7 @@ const TagPage = () => {
       </div>
 
       {loading && (
-        <div className="flex justify-center py-6 text-gray-400">
+        <div className="flex justify-center py-6 text-gray-500">
           <Loader2 className="h-6 w-6 animate-spin" />
         </div>
       )}

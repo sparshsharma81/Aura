@@ -4,6 +4,7 @@ import {
   ImagePlus,
   Loader2,
   MessageCircleCode,
+  MoreHorizontal,
   Phone,
   Search,
   Send,
@@ -16,6 +17,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import useCall from '@/hooks/useCall';
+import useSafetyActions from '@/hooks/useSafetyActions';
 import { getErrorMessage } from '@/lib/api';
 import { fetchConversations } from '@/lib/chatApi';
 import { API_URL } from '@/lib/config';
@@ -25,6 +27,8 @@ import { setSelectedUser } from '@/redux/authSlice';
 import { markConversationRead, removeMessage, touchConversation, upsertMessage } from '@/redux/chatSlice';
 
 import Messages from './Messages';
+import ReportDialog from './safety/ReportDialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 
 const TYPING_IDLE_MS = 1500;
@@ -59,6 +63,9 @@ const ChatPage = () => {
   const { onlineUsers = [], conversations = [], typingUsers = {} } = useSelector((store) => store.chat);
   const { socket } = useSelector((store) => store.socketio);
   const { startCall, call } = useCall();
+  const { toggleBlock, toggleMute } = useSafetyActions();
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const [people, setPeople] = useState([]);
   const [loadingPeople, setLoadingPeople] = useState(true);
@@ -91,7 +98,7 @@ const ChatPage = () => {
           params: { query: '', limit: 200 },
           withCredentials: true,
         });
-        if (!cancelled) setPeople(res.data.users || []);
+        if (!cancelled) setPeople((res.data.users || []).filter((u) => !u.blockedByMe));
       } catch (error) {
         console.error('Failed to load people', error);
       } finally {
@@ -311,7 +318,7 @@ const ChatPage = () => {
         </div>
         <div className="px-5 pb-3">
           <div className="flex items-center gap-2 bg-gray-100 rounded-lg px-3 py-2">
-            <Search size={16} className="text-gray-400" />
+            <Search size={16} className="text-gray-500" />
             <input
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
@@ -348,7 +355,7 @@ const ChatPage = () => {
                       <>
                         {fromMe && last.kind !== 'call' ? 'You: ' : ''}
                         {messagePreview(last, user?._id)}
-                        <span className="text-gray-400 font-normal"> · {formatShortAgo(last.createdAt)}</span>
+                        <span className="text-gray-500 font-normal"> · {formatShortAgo(last.createdAt)}</span>
                       </>
                     ) : (
                       'Start chatting'
@@ -426,8 +433,64 @@ const ChatPage = () => {
               >
                 <Video size={24} />
               </button>
+              <button
+                onClick={() => setChatMenuOpen(true)}
+                className="p-2 rounded-full hover:bg-gray-100"
+                aria-label="Conversation options"
+              >
+                <MoreHorizontal size={22} />
+              </button>
             </div>
           </header>
+
+          <Dialog open={chatMenuOpen} onOpenChange={setChatMenuOpen}>
+            <DialogContent className="sm:max-w-sm p-0 overflow-hidden" showCloseButton={false}>
+              <DialogTitle className="sr-only">Options for @{activeUser.username}</DialogTitle>
+              <DialogDescription className="sr-only">Profile, mute, report or block</DialogDescription>
+              <div className="flex flex-col divide-y text-sm">
+                <Link to={`/profile/${activeUser._id}`} className="py-3.5 text-center">
+                  View profile
+                </Link>
+                <button
+                  className="py-3.5"
+                  onClick={() => {
+                    setChatMenuOpen(false);
+                    toggleMute(activeUser);
+                  }}
+                >
+                  Mute @{activeUser.username}
+                </button>
+                <button
+                  className="py-3.5 text-red-600 font-semibold"
+                  onClick={() => {
+                    setChatMenuOpen(false);
+                    setReportOpen(true);
+                  }}
+                >
+                  Report
+                </button>
+                <button
+                  className="py-3.5 text-red-600"
+                  onClick={async () => {
+                    setChatMenuOpen(false);
+                    if (await toggleBlock(activeUser)) navigate('/chat');
+                  }}
+                >
+                  Block
+                </button>
+                <button className="py-3.5" onClick={() => setChatMenuOpen(false)}>
+                  Cancel
+                </button>
+              </div>
+            </DialogContent>
+          </Dialog>
+          <ReportDialog
+            open={reportOpen}
+            onOpenChange={setReportOpen}
+            targetType="user"
+            targetId={activeUser._id}
+            label="account"
+          />
 
           <Messages
             selectedUser={activeUser}
@@ -505,7 +568,7 @@ const ChatPage = () => {
           className={`${chatId ? 'flex' : 'hidden md:flex'} flex-1 flex-col items-center justify-center gap-2 text-center px-4`}
         >
           {chatId && !chatNotFound ? (
-            <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+            <Loader2 className="h-8 w-8 animate-spin text-gray-500" />
           ) : (
             <>
               <div className="h-24 w-24 rounded-full border-2 border-black flex items-center justify-center">

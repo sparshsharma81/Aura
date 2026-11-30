@@ -37,7 +37,7 @@ const PostPage = () => {
 
   if (status === 'loading' && !post) {
     return (
-      <div className="flex justify-center py-20 text-gray-400">
+      <div className="flex justify-center py-20 text-gray-500">
         <Loader2 className="h-6 w-6 animate-spin" />
       </div>
     );
@@ -45,7 +45,7 @@ const PostPage = () => {
   if (status === 'private') {
     return (
       <div className="flex flex-col items-center gap-3 py-20 text-center px-4">
-        <Lock className="h-10 w-10 text-gray-400" />
+        <Lock className="h-10 w-10 text-gray-500" />
         <h1 className="font-semibold">This post is from a private account</h1>
         <p className="text-sm text-gray-500">Follow the account to see it.</p>
       </div>

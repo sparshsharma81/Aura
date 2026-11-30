@@ -231,7 +231,7 @@ const Messages = ({ selectedUser, isTyping, onReply }) => {
           return (
             <div key={msg._id}>
               {showSeparator && (
-                <div className="text-center text-xs text-gray-400 my-4">
+                <div className="text-center text-xs text-gray-500 my-4">
                   {formatDayLabel(msg.createdAt)} · {formatClock(msg.createdAt)}
                 </div>
               )}
@@ -246,7 +246,7 @@ const Messages = ({ selectedUser, isTyping, onReply }) => {
 
                 {/* Hover actions (desktop) */}
                 {mine && !isCall && !pending && (
-                  <div className="hidden group-hover:flex items-center gap-1 text-gray-400">
+                  <div className="hidden group-hover:flex items-center gap-1 text-gray-500">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -324,7 +324,7 @@ const Messages = ({ selectedUser, isTyping, onReply }) => {
                 </div>
 
                 {!mine && !isCall && (
-                  <div className="hidden group-hover:flex items-center gap-1 text-gray-400">
+                  <div className="hidden group-hover:flex items-center gap-1 text-gray-500">
                     <button
                       onClick={() => onReply?.(msg)}
                       aria-label="Reply"
@@ -346,7 +346,7 @@ const Messages = ({ selectedUser, isTyping, onReply }) => {
                 )}
               </div>
               {index === lastMineIndex && (
-                <div className="text-right text-xs text-gray-400 mt-1 pr-1">
+                <div className="text-right text-xs text-gray-500 mt-1 pr-1">
                   {msg.pending ? 'Sending…' : msg.seenAt ? 'Seen' : 'Sent'}
                 </div>
               )}

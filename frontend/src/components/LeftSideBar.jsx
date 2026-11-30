@@ -1,6 +1,18 @@
 import axios from 'axios';
-import { Heart, Home, LogOut, MessageCircle, PlusSquare, Search, TrendingUp } from 'lucide-react';
-import { useState } from 'react';
+import {
+  Heart,
+  Home,
+  LogOut,
+  MessageCircle,
+  Moon,
+  PlusSquare,
+  Search,
+  ShieldAlert,
+  Sun,
+  TrendingUp,
+} from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -39,6 +51,17 @@ const LeftSidebar = () => {
   const unreadMessages = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
   const [createOpen, setCreateOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const { resolvedTheme, setTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    if (!user?._id) return;
+    axios
+      .get(`${API_URL}/api/v1/safety/me`, { withCredentials: true })
+      .then((res) => setIsAdmin(Boolean(res.data.isAdmin)))
+      .catch(() => setIsAdmin(false));
+  }, [user?._id]);
+  const toggleTheme = () => setTheme(isDark ? 'light' : 'dark');
 
   const logout = async () => {
     try {
@@ -75,7 +98,9 @@ const LeftSidebar = () => {
     { key: 'Messages', icon: <MessageCircle />, to: '/chat', badge: unreadMessages },
     { key: 'Notifications', icon: <Heart />, to: '/notifications', badge: unreadCount },
     { key: 'Create', icon: <PlusSquare />, action: () => setCreateOpen(true) },
+    ...(isAdmin ? [{ key: 'Reports', icon: <ShieldAlert />, to: '/admin/reports' }] : []),
     { key: 'Profile', icon: avatar, to: `/profile/${user?._id}` },
+    { key: isDark ? 'Light mode' : 'Dark mode', icon: isDark ? <Sun /> : <Moon />, action: toggleTheme },
     { key: 'Logout', icon: <LogOut />, action: logout },
   ];
 
@@ -127,6 +152,9 @@ const LeftSidebar = () => {
           <button onClick={() => activate(notifications)} className="relative" aria-label="Notifications">
             <Heart />
             <Badge count={unreadCount} className="-top-2 -right-2.5" />
+          </button>
+          <button onClick={toggleTheme} aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
+            {isDark ? <Sun /> : <Moon />}
           </button>
           <button onClick={logout} aria-label="Log out">
             <LogOut />

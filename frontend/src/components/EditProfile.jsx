@@ -12,6 +12,8 @@ import { setAuthUser } from '@/redux/authSlice';
 import { getErrorMessage } from '@/lib/api';
 import { API_URL } from '@/lib/config';
 
+import BlockedAccounts from './safety/BlockedAccounts';
+
 const EditProfile = () => {
   const imageRef = useRef();
   const { user } = useSelector((store) => store.auth);
@@ -174,6 +176,7 @@ const EditProfile = () => {
             </Button>
           )}
         </div>
+        <BlockedAccounts />
       </section>
     </div>
   );

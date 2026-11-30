@@ -86,6 +86,7 @@ const CallScreen = () => {
       <div className="fixed inset-0 z-[100] flex items-start justify-center pt-10 pointer-events-none">
         <div
           role="alertdialog"
+          data-keep-colors
           aria-label={`Incoming ${type} call from ${peer.username}`}
           className="pointer-events-auto w-[calc(100%-2rem)] max-w-[340px] rounded-2xl bg-neutral-900 text-white shadow-2xl p-6 flex flex-col items-center gap-3"
         >
@@ -132,6 +133,7 @@ const CallScreen = () => {
     <div
       className="fixed inset-0 z-[100] bg-neutral-950 text-white flex flex-col"
       role="dialog"
+      data-keep-colors
       aria-label="Call"
     >
       {/* Remote side */}

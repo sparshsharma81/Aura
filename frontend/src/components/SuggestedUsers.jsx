@@ -69,7 +69,7 @@ const SuggestedUsers = () => {
             </div>
             <span
               onClick={() => handleFollow(suggested?._id, suggested?.username)}
-              className="text-[#3BADF8] text-xs font-bold cursor-pointer hover:text-[#3495d6]"
+              className="text-[#0095F6] text-xs font-bold cursor-pointer hover:text-[#1877c9]"
             >
               Follow
             </span>

@@ -21,6 +21,7 @@ import PostPage from './components/PostPage';
 import Profile from './components/Profile';
 import ProtectedRoutes from './components/ProtectedRoutes';
 import Signup from './components/Signup';
+import AdminReports from './components/safety/AdminReports';
 import TagPage from './components/TagPage';
 import useChatSocket from './hooks/useChatSocket';
 import { setOnlineUsers } from './redux/chatSlice';
@@ -40,6 +41,7 @@ const appPages = [
   { path: '/explore', element: <Explore /> },
   { path: '/explore/tags/:tag', element: <TagPage /> },
   { path: '/notifications', element: <Notifications /> },
+  { path: '/admin/reports', element: <AdminReports /> },
 ];
 
 const browserRouter = createBrowserRouter([

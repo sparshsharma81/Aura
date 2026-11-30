@@ -6,6 +6,7 @@ import { useSelector } from 'react-redux';
 import { toast } from 'sonner';
 
 import useFollowToggle from '@/hooks/useFollowToggle';
+import useSafetyActions from '@/hooks/useSafetyActions';
 import { getErrorMessage } from '@/lib/api';
 import { API_URL } from '@/lib/config';
 
@@ -17,6 +18,15 @@ const SearchBox = ({ closeSearch }) => {
   const { user } = useSelector((store) => store.auth);
   const url = API_URL;
   const toggleFollow = useFollowToggle();
+  const { toggleBlock } = useSafetyActions();
+
+  // People you blocked appear in search (marked), so you can find and unblock them.
+  const unblock = async (person) => {
+    const stillBlocked = await toggleBlock(person, { confirm: false });
+    if (stillBlocked === false) {
+      setResults((list) => list.map((u) => (u._id === person._id ? { ...u, blockedByMe: false } : u)));
+    }
+  };
 
   // Fetch all users on mount or when query is cleared
   useEffect(() => {
@@ -81,7 +91,7 @@ const SearchBox = ({ closeSearch }) => {
 
   return (
     <div className="relative w-full max-w-md mx-auto">
-      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">
+      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
         <Search size={20} />
       </span>
       <input
@@ -93,9 +103,9 @@ const SearchBox = ({ closeSearch }) => {
       />
       {/* Results Dropdown */}
       <div className="absolute left-0 right-0 mt-2 bg-white border border-gray-200 rounded-lg shadow-lg z-50 max-h-64 overflow-y-auto">
-        {loading && <div className="p-4 text-center text-gray-400">Searching...</div>}
+        {loading && <div className="p-4 text-center text-gray-500">Searching...</div>}
         {!loading && results.length === 0 && (
-          <div className="p-4 text-center text-gray-400">No results found</div>
+          <div className="p-4 text-center text-gray-500">No results found</div>
         )}
         {!loading &&
           results.map((userResult) => (
@@ -116,17 +126,29 @@ const SearchBox = ({ closeSearch }) => {
                 </Link>
                 <div className="text-xs text-gray-500 truncate">{userResult.bio}</div>
               </div>
-              {userResult._id !== user?._id && (
-                <button
-                  onClick={() => handleFollow(userResult._id, userResult.username)}
-                  className={`px-3 py-1 text-xs rounded font-semibold transition ${
-                    following[userResult._id]
-                      ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                      : 'bg-blue-500 text-white hover:bg-blue-600'
-                  }`}
-                >
-                  {following[userResult._id] ? 'Unfollow' : 'Follow'}
-                </button>
+              {userResult.blockedByMe ? (
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs text-red-600 font-semibold">Blocked</span>
+                  <button
+                    onClick={() => unblock(userResult)}
+                    className="px-3 py-1 text-xs rounded font-semibold bg-gray-200 text-gray-700 hover:bg-gray-300"
+                  >
+                    Unblock
+                  </button>
+                </div>
+              ) : (
+                userResult._id !== user?._id && (
+                  <button
+                    onClick={() => handleFollow(userResult._id, userResult.username)}
+                    className={`px-3 py-1 text-xs rounded font-semibold transition ${
+                      following[userResult._id]
+                        ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                        : 'bg-blue-500 text-white hover:bg-blue-600'
+                    }`}
+                  >
+                    {following[userResult._id] ? 'Unfollow' : 'Follow'}
+                  </button>
+                )
               )}
             </div>
           ))}

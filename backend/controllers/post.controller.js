@@ -7,6 +7,7 @@ import { Notification } from '../models/notification.model.js';
 import { Post } from '../models/post.model.js';
 import { User } from '../models/user.model.js';
 import { uploadImage, uploadVideo } from '../utils/cloudinary.js';
+import { getRelationshipFilters, isBlockedBetween } from '../utils/blocking.js';
 import { containsBlockedWords, escapeRegExp } from '../utils/moderation.js';
 import { notify, unnotify } from '../utils/notify.js';
 import { extractHashtags, extractMentions } from '../utils/text.js';
@@ -26,16 +27,21 @@ const populatePostDetails = (query) =>
 const isAdmin = (userId) => Boolean(config.adminUserId) && userId === config.adminUserId;
 
 /** Ids of authors whose posts `viewerId` may see: public accounts, followed private accounts, themself. */
-const visibleAuthorIds = async (viewerId) => {
-  const [publicIds, followedPrivateIds] = await Promise.all([
+const visibleAuthorIds = async (viewerId, { excludeMuted = false } = {}) => {
+  const [publicIds, followedPrivateIds, { hidden, muted }] = await Promise.all([
     User.find({ isPrivate: false }).distinct('_id'),
     User.find({ isPrivate: true, followers: viewerId }).distinct('_id'),
+    getRelationshipFilters(viewerId),
   ]);
-  return [...publicIds, ...followedPrivateIds, new mongoose.Types.ObjectId(viewerId)];
+  const skip = (id) => hidden.has(String(id)) || (excludeMuted && muted.has(String(id)));
+  return [...publicIds, ...followedPrivateIds]
+    .filter((id) => !skip(id))
+    .concat(new mongoose.Types.ObjectId(viewerId));
 };
 
 const canViewAuthor = async (viewerId, authorId) => {
   if (String(viewerId) === String(authorId)) return true;
+  if (await isBlockedBetween(viewerId, authorId)) return false;
   const author = await User.findById(authorId).select('isPrivate followers').lean();
   if (!author) return false;
   return !author.isPrivate || (author.followers || []).some((id) => String(id) === String(viewerId));
@@ -134,7 +140,10 @@ export const addNewPost = async (req, res) => {
 
 /** GET /api/v1/post/all?before=<postId>&limit=10 — the home feed, newest first, paginated. */
 export const getAllPosts = async (req, res) => {
-  const page = await findPage({ author: { $in: await visibleAuthorIds(req.id) } }, req);
+  const page = await findPage(
+    { author: { $in: await visibleAuthorIds(req.id, { excludeMuted: true }) } },
+    req,
+  );
   return res.status(200).json({ success: true, message: 'Posts fetched successfully', ...page });
 };
 
@@ -195,6 +204,10 @@ export const editPost = async (req, res) => {
 /** GET /api/v1/post/:id/like */
 export const likePost = async (req, res) => {
   const userId = req.id;
+  const target = await Post.findById(req.params.id).select('author').lean();
+  if (target && (await isBlockedBetween(userId, target.author))) {
+    return res.status(403).json({ success: false, message: "You can't interact with this post" });
+  }
   const post = await Post.findByIdAndUpdate(req.params.id, { $addToSet: { likes: userId } });
   if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
 
@@ -229,6 +242,9 @@ export const addComment = async (req, res) => {
 
   const post = await Post.findById(postId).select('author');
   if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
+  if (await isBlockedBetween(authorId, post.author)) {
+    return res.status(403).json({ success: false, message: "You can't comment on this post" });
+  }
 
   const comment = await Comment.create({ text, author: authorId, post: postId });
   await Post.updateOne({ _id: postId }, { $push: { comments: comment._id } });

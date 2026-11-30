@@ -158,7 +158,7 @@ const CreatePost = ({ open, setOpen }) => {
               {items.length < MAX_FILES && (
                 <button
                   onClick={() => fileRef.current?.click()}
-                  className="h-16 w-16 shrink-0 rounded border-2 border-dashed border-gray-300 flex items-center justify-center text-gray-400"
+                  className="h-16 w-16 shrink-0 rounded border-2 border-dashed border-gray-300 flex items-center justify-center text-gray-500"
                   aria-label="Add more"
                   disabled={loading}
                 >

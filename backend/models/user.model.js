@@ -15,8 +15,11 @@ const userSchema = new mongoose.Schema(
     following: [{ type: ObjectId, ref: 'User' }],
     // Pending requests to follow this (private) account.
     followRequests: [{ type: ObjectId, ref: 'User' }],
-    // Secret for this account's rotating follow code; never sent to clients.
-    followCodeSecret: { type: String, select: false, default: null },
+    // Hash of the owner's follow code (a number they choose); never sent to clients.
+    followCodeHash: { type: String, select: false, default: null },
+    // People this user blocked (two-way invisibility) and muted (hidden from their feed only).
+    blocked: [{ type: ObjectId, ref: 'User' }],
+    muted: [{ type: ObjectId, ref: 'User' }],
     posts: [{ type: ObjectId, ref: 'Post' }],
     bookmarks: [{ type: ObjectId, ref: 'Post' }],
   },

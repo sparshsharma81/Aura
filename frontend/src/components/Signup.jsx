@@ -104,7 +104,7 @@ const Signup = () => {
         )}
         <span className="text-center">
           Already have an account?{' '}
-          <Link to="/login" className="text-blue-600">
+          <Link to="/login" className="text-[#0095F6] font-semibold">
             Login
           </Link>
         </span>

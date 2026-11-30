@@ -60,7 +60,7 @@ const Posts = () => {
 
       <div ref={sentinelRef} />
       {loading && posts.length > 0 && (
-        <div className="flex justify-center py-6 text-gray-400">
+        <div className="flex justify-center py-6 text-gray-500">
           <Loader2 className="h-6 w-6 animate-spin" />
         </div>
       )}
@@ -73,7 +73,7 @@ const Posts = () => {
         </div>
       )}
       {!hasMore && posts.length > 0 && (
-        <p className="text-center text-sm text-gray-400 py-8">You&apos;re all caught up ✨</p>
+        <p className="text-center text-sm text-gray-500 py-8">You&apos;re all caught up ✨</p>
       )}
     </div>
   );

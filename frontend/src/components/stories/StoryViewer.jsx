@@ -38,7 +38,7 @@ const ViewersSheet = ({ storyId, onClose }) => {
           <X size={20} />
         </button>
       </div>
-      {!viewers && <Loader2 className="h-5 w-5 animate-spin mx-auto text-gray-400" />}
+      {!viewers && <Loader2 className="h-5 w-5 animate-spin mx-auto text-gray-500" />}
       {viewers?.length === 0 && <p className="text-sm text-gray-500 text-center py-4">No views yet.</p>}
       {viewers?.map(({ user, viewedAt }) => (
         <Link
@@ -52,7 +52,7 @@ const ViewersSheet = ({ storyId, onClose }) => {
             className="h-10 w-10 rounded-full object-cover"
           />
           <span className="font-medium flex-1">{user.username}</span>
-          <span className="text-xs text-gray-400">{formatShortAgo(viewedAt)}</span>
+          <span className="text-xs text-gray-500">{formatShortAgo(viewedAt)}</span>
         </Link>
       ))}
     </div>
@@ -206,6 +206,7 @@ const StoryViewer = ({ groups, startGroup, onClose, onSeen, onDeleted }) => {
     <div
       className="fixed inset-0 z-[90] bg-neutral-950/95 flex items-center justify-center"
       role="dialog"
+      data-keep-colors
       aria-label="Stories"
     >
       <button

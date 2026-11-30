@@ -1,6 +1,7 @@
 import config from '../config/env.js';
 import { Story } from '../models/story.model.js';
 import { User } from '../models/user.model.js';
+import { getRelationshipFilters } from '../utils/blocking.js';
 import { uploadImage } from '../utils/cloudinary.js';
 
 const MAX_ACTIVE_STORIES = 30;
@@ -54,7 +55,11 @@ export const getStoryFeed = async (req, res) => {
   const me = await User.findById(req.id).select('following').lean();
   if (!me) return res.status(404).json({ success: false, message: 'User not found' });
 
-  const authorIds = [req.id, ...(me.following || []).map(String)];
+  const { hidden, muted } = await getRelationshipFilters(req.id);
+  const authorIds = [
+    req.id,
+    ...(me.following || []).map(String).filter((id) => !hidden.has(id) && !muted.has(id)),
+  ];
   const stories = await Story.find({ author: { $in: authorIds }, ...active() })
     .sort({ createdAt: 1 })
     .populate({ path: 'author', select: USER_FIELDS })

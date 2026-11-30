@@ -1,15 +1,22 @@
+import { useState } from 'react';
+import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 
 import { formatShortAgo } from '@/lib/time';
 
 import RichText from './RichText';
+import ReportDialog from './safety/ReportDialog';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 
-/** One comment: avatar, username, text with clickable #tags/@mentions, and time. */
+/** One comment: avatar, username, text with clickable #tags/@mentions, time, and Report. */
 const Comment = ({ comment }) => {
   const author = comment?.author;
+  const myId = useSelector((store) => store.auth.user?._id);
+  const [reportOpen, setReportOpen] = useState(false);
+  const isMine = String(author?._id) === String(myId);
+
   return (
-    <div className="my-2 flex gap-3 items-start">
+    <div className="my-2 flex gap-3 items-start group">
       <Link to={`/profile/${author?._id}`} className="shrink-0">
         <Avatar className="h-8 w-8">
           <AvatarImage src={author?.profilePicture} alt="" className="object-cover" />
@@ -23,10 +30,28 @@ const Comment = ({ comment }) => {
           {author?.username || 'Unknown'}
         </Link>
         <RichText text={comment?.text} />
-        {comment?.createdAt && (
-          <div className="text-xs text-gray-400 mt-0.5">{formatShortAgo(comment.createdAt)}</div>
-        )}
+        <div className="flex items-center gap-3 text-xs text-gray-500 mt-0.5">
+          {comment?.createdAt && <span>{formatShortAgo(comment.createdAt)}</span>}
+          {!isMine && comment?._id && (
+            <button
+              onClick={() => setReportOpen(true)}
+              className="hover:text-red-600"
+              aria-label="Report comment"
+            >
+              Report
+            </button>
+          )}
+        </div>
       </div>
+      {reportOpen && (
+        <ReportDialog
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+          targetType="comment"
+          targetId={comment._id}
+          label="comment"
+        />
+      )}
     </div>
   );
 };

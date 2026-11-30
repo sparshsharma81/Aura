@@ -13,11 +13,12 @@ import {
   login,
   logout,
   register,
+  removeMyFollowCode,
   removeUser,
-  resetMyFollowCode,
   searchUsers,
   seeFollowers,
   seeFollowing,
+  setMyFollowCode,
 } from '../controllers/user.controller.js';
 import isAuthenticated from '../middlewares/isAuthenticated.js';
 import upload from '../middlewares/multer.js';
@@ -40,7 +41,8 @@ router.get('/by-username/:username', getUserByUsername);
 router.post('/profile/edit', upload.single('profilePhoto'), editProfile);
 
 router.get('/me/follow-code', getMyFollowCode);
-router.post('/me/follow-code/reset', resetMyFollowCode);
+router.put('/me/follow-code', setMyFollowCode);
+router.delete('/me/follow-code', removeMyFollowCode);
 router.get('/follow-requests', getFollowRequests);
 router.post('/follow-requests/:id/approve', validateObjectId, approveFollowRequest);
 router.post('/follow-requests/:id/decline', validateObjectId, declineFollowRequest);

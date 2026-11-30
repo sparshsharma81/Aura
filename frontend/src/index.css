@@ -151,3 +151,95 @@
     opacity: 0;
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * Dark mode for hand-styled pages.
+ * Components use light Tailwind colours (bg-white, text-gray-500, ...). When <html> has
+ * the "dark" class these are remapped to a dark palette. Unlayered rules override the
+ * utility layer. Screens that are dark by design (calls, stories) opt out with
+ * data-keep-colors.
+ * ------------------------------------------------------------------------- */
+.dark {
+  color-scheme: dark;
+  --aura-bg: #000000;
+  --aura-surface: #121212;
+  --aura-surface-2: #1c1c1c;
+  --aura-surface-3: #262626;
+  --aura-border: #2f2f2f;
+  --aura-text: #f5f5f5;
+  --aura-text-muted: #a8a8a8;
+  --aura-text-faint: #737373;
+}
+.dark body {
+  background-color: var(--aura-bg);
+  color: var(--aura-text);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).bg-white,
+.dark :not([data-keep-colors], [data-keep-colors] *).bg-\[\#fafafa\] {
+  background-color: var(--aura-bg);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).bg-gray-50 {
+  background-color: var(--aura-surface);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).bg-gray-100 {
+  background-color: var(--aura-surface-2);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).bg-gray-200,
+.dark :not([data-keep-colors], [data-keep-colors] *).bg-gray-300 {
+  background-color: var(--aura-surface-3);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).bg-blue-50,
+.dark :not([data-keep-colors], [data-keep-colors] *).bg-blue-50\/50 {
+  background-color: #0b1d33;
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).text-black,
+.dark :not([data-keep-colors], [data-keep-colors] *).text-gray-800,
+.dark :not([data-keep-colors], [data-keep-colors] *).text-gray-700 {
+  color: var(--aura-text);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).text-gray-600,
+.dark :not([data-keep-colors], [data-keep-colors] *).text-gray-500 {
+  color: var(--aura-text-muted);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).text-gray-400 {
+  color: var(--aura-text-faint);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).text-\[\#00376B\] {
+  color: #e0f1ff;
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).border-gray-100,
+.dark :not([data-keep-colors], [data-keep-colors] *).border-gray-200,
+.dark :not([data-keep-colors], [data-keep-colors] *).border-gray-300,
+.dark :not([data-keep-colors], [data-keep-colors] *).border-gray-400,
+.dark :not([data-keep-colors], [data-keep-colors] *).border-t-gray-200,
+.dark :not([data-keep-colors], [data-keep-colors] *).border-l-gray-300 {
+  border-color: var(--aura-border);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).border-black {
+  border-color: var(--aura-text);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).hover\:bg-gray-50:hover,
+.dark :not([data-keep-colors], [data-keep-colors] *).hover\:bg-gray-100:hover {
+  background-color: var(--aura-surface-2);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).hover\:bg-gray-200:hover,
+.dark :not([data-keep-colors], [data-keep-colors] *).hover\:bg-gray-300:hover {
+  background-color: var(--aura-surface-3);
+}
+.dark :not([data-keep-colors], [data-keep-colors] *).hover\:text-gray-700:hover,
+.dark :not([data-keep-colors], [data-keep-colors] *).hover\:text-black:hover {
+  color: var(--aura-text);
+}
+/* Inputs, textareas and dialogs inherit the dark surface. */
+.dark :not([data-keep-colors], [data-keep-colors] *):is(input, textarea, select):not([type='checkbox']) {
+  color: var(--aura-text);
+}
+.dark :is(input, textarea)::placeholder {
+  color: var(--aura-text-faint);
+}
+.dark .shadow-sm,
+.dark .shadow,
+.dark .shadow-md,
+.dark .shadow-lg {
+  --tw-shadow-color: rgb(0 0 0 / 0.6);
+}

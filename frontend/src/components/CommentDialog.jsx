@@ -228,7 +228,8 @@ const CommentDialog = ({ open, setOpen, scopePosts }) => {
             />
           </div>
           <div className="w-full md:w-1/2 flex flex-col justify-between min-h-0">
-            <div className="flex items-center justify-between p-4">
+            {/* pr-12 keeps the options button clear of the dialog's close button (absolute, top-right). */}
+            <div className="flex items-center justify-between p-4 pr-12">
               <div className="flex gap-3 items-center">
                 <Link to={`/profile/${selectedPost?.author?._id}`} onClick={() => setOpen(false)}>
                   <Avatar>
@@ -257,7 +258,9 @@ const CommentDialog = ({ open, setOpen, scopePosts }) => {
 
               <Dialog>
                 <DialogTrigger asChild>
-                  <MoreHorizontal className="cursor-pointer" />
+                  <button type="button" aria-label="Post options" className="p-1 rounded hover:bg-gray-100">
+                    <MoreHorizontal />
+                  </button>
                 </DialogTrigger>
                 <DialogContent className="flex flex-col items-center text-sm text-center">
                   <DialogTitle className="sr-only">Post options</DialogTitle>

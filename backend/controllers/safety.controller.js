@@ -7,6 +7,7 @@ import { Notification } from '../models/notification.model.js';
 import { Post } from '../models/post.model.js';
 import { Report, REPORT_REASONS, REPORT_TARGETS } from '../models/report.model.js';
 import { User } from '../models/user.model.js';
+import { invalidate } from '../utils/cache.js';
 
 const USER_FIELDS = 'username profilePicture';
 const isAdmin = (userId) => Boolean(config.adminUserId) && String(userId) === config.adminUserId;
@@ -34,6 +35,7 @@ export const toggleBlock = async (req, res) => {
 
   if (includesId(meDoc.blocked, targetId)) {
     await User.updateOne({ _id: me }, { $pull: { blocked: targetId } });
+    await Promise.all([invalidate.users(me, targetId), invalidate.feeds()]);
     return res.status(200).json({ success: true, blocked: false, message: `Unblocked @${target.username}` });
   }
 
@@ -54,6 +56,7 @@ export const toggleBlock = async (req, res) => {
       ],
     }),
   ]);
+  await Promise.all([invalidate.users(me, targetId), invalidate.feeds()]);
   return res.status(200).json({ success: true, blocked: true, message: `Blocked @${target.username}` });
 };
 
@@ -73,6 +76,7 @@ export const toggleMute = async (req, res) => {
     { _id: me },
     muted ? { $pull: { muted: targetId } } : { $addToSet: { muted: targetId } },
   );
+  await Promise.all([invalidate.users(me), invalidate.feeds()]);
   return res.status(200).json({
     success: true,
     muted: !muted,
@@ -224,13 +228,19 @@ export const resolveReport = async (req, res) => {
           User.updateOne({ _id: post.author }, { $pull: { posts: targetId } }),
           User.updateMany({ bookmarks: targetId }, { $pull: { bookmarks: targetId } }),
         ]);
+        await Promise.all([invalidate.post(targetId, post.author), invalidate.feeds()]);
       }
       resolution = 'Post removed';
     } else if (targetType === 'comment') {
+      const comment = await Comment.findById(targetId).select('post').lean();
       await Promise.all([
         Comment.deleteOne({ _id: targetId }),
         Post.updateMany({ comments: targetId }, { $pull: { comments: targetId } }),
       ]);
+      if (comment) {
+        const parent = await Post.findById(comment.post).select('author').lean();
+        await invalidate.post(comment.post, parent?.author);
+      }
       resolution = 'Comment removed';
     } else if (targetType === 'message') {
       await Message.updateOne(

@@ -109,3 +109,77 @@ Relative change vs. baseline:
 
 Reproduce: `bash scripts/restart-bench-server.sh && node scripts/bench.js --label 1-pagination`
 (with `scripts/bench-env.sh` sourced).
+
+## Step 2: Redis caching
+
+What changed (`backend/utils/redis.js`, `backend/utils/cache.js`):
+
+- ioredis client, optional (`REDIS_URL`). Read-through JSON cache for post detail, the
+  viewer-independent part of profiles (+ first grid page), block/mute lists, follower/privacy
+  data and feed pages.
+- Feed pages cache only post **ids** under a generation counter (`feed:gen`, bumped on new/deleted
+  posts, follows, blocks, mutes, privacy changes); posts are hydrated from per-post keys, so a
+  like or comment invalidates one key instead of every feed.
+- Invalidation after every write that affects cached data: like/unlike, comment, edit, delete
+  (incl. moderator removal), follow/unfollow, follow request/approve/decline, block/mute, profile
+  edit (privacy, avatar), admin user removal (full purge).
+- TTLs: post 120 s, profile 120 s, feed page 60 s, relationships 120 s, follower/privacy 300 s.
+- Graceful degradation: no offline queue, 250 ms command timeout, every cache call falls back to
+  MongoDB; on reconnect the cache namespace is purged so invalidations missed during the outage
+  cannot serve stale data.
+- `X-Cache: HIT|MISS` response header on cached endpoints.
+- Correctness check `node scripts/verify-cache.js` (5 scenarios: like, comment, delete, private
+  follow request/approve, block/unblock): all passed.
+
+Method: re-seeded the database, flushed Redis, restarted the server, then ran the same benchmark.
+The 3 s warm-up fills the cache, so the measured runs are **cache hits** (read-only workload).
+`2-redis-down` was run with the Redis container stopped (`docker stop aura-redis-1`) while the
+server kept running.
+
+| Run           | Endpoint | Avg latency | p95 latency |  Req/s | Payload (raw) | Payload (gzip) | Non-2xx |
+| ------------- | -------- | ----------: | ----------: | -----: | ------------: | -------------: | ------: |
+| 0-baseline    | feed     |    334.4 ms |    562.7 ms |   29.9 |      121.1 KB |         9.0 KB |       0 |
+| 1-pagination  | feed     |     59.1 ms |    110.5 ms |  168.9 |        9.4 KB |         1.5 KB |       0 |
+| 2-redis-cache | feed     |      8.9 ms |     15.7 ms | 1122.1 |        9.4 KB |         1.5 KB |       0 |
+| 2-redis-down  | feed     |     45.0 ms |     79.2 ms |  222.5 |        9.4 KB |         1.5 KB |       0 |
+| 0-baseline    | profile  |    658.0 ms |    819.3 ms |   14.7 |      510.8 KB |        40.1 KB |       0 |
+| 1-pagination  | profile  |     49.1 ms |     84.1 ms |  204.4 |       23.4 KB |         2.9 KB |       0 |
+| 2-redis-cache | profile  |      8.8 ms |     15.5 ms | 1142.2 |       23.4 KB |         2.9 KB |       0 |
+| 2-redis-down  | profile  |     48.6 ms |     91.6 ms |  206.3 |       23.4 KB |         2.9 KB |       0 |
+| 0-baseline    | post     |     78.5 ms |    123.5 ms |  127.8 |       24.4 KB |         2.4 KB |       0 |
+| 1-pagination  | post     |     37.8 ms |     65.9 ms |  264.9 |        1.3 KB |         0.4 KB |       0 |
+| 2-redis-cache | post     |     10.8 ms |     23.6 ms |  923.1 |        1.3 KB |         0.4 KB |       0 |
+| 2-redis-down  | post     |     33.6 ms |     63.2 ms |  297.8 |        1.3 KB |         0.4 KB |       0 |
+| 0-baseline    | comments |     53.5 ms |     86.2 ms |  188.0 |       23.1 KB |         2.1 KB |       0 |
+| 1-pagination  | comments |     31.8 ms |     62.2 ms |  315.3 |        6.4 KB |         1.0 KB |       0 |
+| 2-redis-cache | comments |     26.4 ms |     48.0 ms |  379.0 |        6.4 KB |         1.0 KB |       0 |
+| 2-redis-down  | comments |     25.5 ms |     49.2 ms |  392.9 |        6.4 KB |         1.0 KB |       0 |
+
+Cache-hit change:
+
+| Endpoint | vs. baseline: avg / p95 / throughput | vs. Step 1: avg / p95 / throughput |
+| -------- | ------------------------------------ | ---------------------------------- |
+| feed     | −97.3% / −97.2% / 37.5×              | −84.9% / −85.8% / 6.64×            |
+| profile  | −98.7% / −98.1% / 77.9×              | −82.2% / −81.5% / 5.59×            |
+| post     | −86.2% / −80.9% / 7.2×               | −71.3% / −64.3% / 3.48×            |
+
+Notes:
+
+- **Noise floor.** The comments endpoint is _not_ cached and its code did not change after Step 1,
+  yet it measured 315 → 379 req/s across sessions. Treat differences of ~20% between sessions as
+  noise; the cache-hit gains above are far outside that range.
+- **Redis down:** 0 errors and 0 non-2xx responses across all runs; throughput returns to the
+  Step 1 level (within the noise floor), confirming the fallback path. After `docker start`, the
+  server logged `[redis] Reconnected` and the next requests were `MISS` then `HIT`.
+- Cache-**miss** latency was not benchmarked separately; a miss runs the Step 1 code path plus
+  one or two Redis round trips.
+- Hit-path numbers represent a read-heavy steady state; Step 4 measures a mixed read/write load.
+
+Reproduce:
+
+```bash
+node scripts/seed.js && docker exec aura-redis-1 redis-cli FLUSHALL
+bash scripts/restart-bench-server.sh
+node scripts/bench.js --label 2-redis-cache
+docker stop aura-redis-1 && node scripts/bench.js --label 2-redis-down; docker start aura-redis-1
+```

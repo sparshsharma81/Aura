@@ -6,6 +6,7 @@ import app from './app.js';
 import config from './config/env.js';
 import { initSocket } from './socket/socket.js';
 import connectDB from './utils/db.js';
+import { closeRedis } from './utils/redis.js';
 
 const server = http.createServer(app);
 initSocket(server);
@@ -36,7 +37,7 @@ const start = async () => {
 const shutdown = (signal) => {
   console.info(`[server] ${signal} received, shutting down gracefully`);
   server.close(async () => {
-    await mongoose.connection.close();
+    await Promise.all([mongoose.connection.close(), closeRedis()]);
     process.exit(0);
   });
   // Force exit if connections do not close in time.

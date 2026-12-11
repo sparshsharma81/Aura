@@ -57,9 +57,11 @@ export const register = async (req, res) => {
 
 /** POST /api/v1/user/login */
 export const login = async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password } = req.body ?? {};
 
-  if (!email || !password) {
+  // Only plain strings may reach the query: an object such as { "$gt": "" } would be read by
+  // MongoDB as an operator and match an arbitrary account.
+  if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
     return res.status(400).json({ success: false, message: 'Email and password are required' });
   }
 

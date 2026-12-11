@@ -2,7 +2,7 @@ import { MemoryStore, rateLimit } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
 
 import config from '../config/env.js';
-import { isRedisReady, redis } from '../utils/redis.js';
+import { isRedisReady, redis, reportRedisResult } from '../utils/redis.js';
 
 const limitExceeded = (req, res) =>
   res.status(429).json({ success: false, message: 'Too many requests. Please try again later.' });
@@ -44,9 +44,11 @@ class RedisWithFallbackStore {
     const store = this.active();
     if (store) {
       try {
-        return await store[method](key);
-      } catch {
-        // fall through to the in-memory counter
+        const result = await store[method](key);
+        reportRedisResult();
+        return result;
+      } catch (error) {
+        reportRedisResult(error); // then fall through to the in-memory counter
       }
     }
     return this.memory[method](key);

@@ -1,0 +1,76 @@
+{
+  "at": "2026-12-11T17:47:48.892Z",
+  "base": "http://localhost:5055",
+  "outageMs": 30000,
+  "results": {
+    "containerStopped": {
+      "detectedMs": 11,
+      "healthDuring": {
+        "status": "reconnecting",
+        "nextRetryMs": 194,
+        "attempt": 1,
+        "downForMs": 470,
+        "lastError": null
+      },
+      "healthAfterOutage": {
+        "status": "reconnecting",
+        "nextRetryMs": 10555,
+        "attempt": 8,
+        "downForMs": 30861,
+        "lastError": "ECONNREFUSED"
+      },
+      "requestsDuringOutage": {
+        "statuses": {
+          "200": 10
+        },
+        "cache": {
+          "MISS": 10
+        },
+        "maxMs": 59
+      },
+      "loginDuringOutage": "ok",
+      "recoveredMsAfterStart": 4237,
+      "requestsAfterRecovery": {
+        "statuses": {
+          "200": 3
+        },
+        "cache": {
+          "HIT": 3
+        },
+        "maxMs": 8
+      }
+    },
+    "connectionKilled": {
+      "recoveredMs": 277,
+      "requests": {
+        "statuses": {
+          "200": 5
+        },
+        "cache": {
+          "MISS": 1,
+          "HIT": 4
+        },
+        "maxMs": 57
+      }
+    },
+    "serverFrozen": {
+      "detectedMs": 1009,
+      "firstHealth": {
+        "status": "unresponsive",
+        "latencyMs": 1005.1139,
+        "error": "Command timed out"
+      },
+      "reconnectingAfterMs": 1015,
+      "requestsWhileFrozen": {
+        "statuses": {
+          "200": 5
+        },
+        "cache": {
+          "MISS": 5
+        },
+        "maxMs": 2043
+      },
+      "recoveredMsAfterUnpause": 5
+    }
+  }
+}

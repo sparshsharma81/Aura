@@ -76,8 +76,12 @@ Measured before/after numbers, and the commands to reproduce them, are in [METRI
   blocks, mutes and privacy changes) and are hydrated from per-post keys, so a like or comment
   invalidates one key instead of every feed. Every write that affects cached data invalidates it
   right after the database write; TTLs (60–300 s) bound anything missed. If Redis is down or
-  slow (250 ms timeout, no offline queue), requests are served from MongoDB, and the cache is
-  purged when Redis reconnects. Responses carry `X-Cache: HIT|MISS`.
+  slow (1 s command timeout, no offline queue), requests are served from MongoDB and rate limits
+  count in memory, and the cache is purged when Redis reconnects. The client never stops
+  reconnecting (capped exponential backoff), uses TCP keepalive and TLS with SNI for `rediss://`
+  (Upstash), and forces a reconnect when a heartbeat PING or consecutive commands time out (a
+  connection that is open but dead). `/health` reports Redis as `reconnecting` with the attempt
+  number and last error while it retries. Responses carry `X-Cache: HIT|MISS`.
 - **Rate limiting.** Limits are stored in Redis so they hold across server instances: API
   1000/15 min per IP, login/signup 20/15 min per IP, failed logins 10/15 min per account,
   direct messages 30/min per user. Without Redis each instance enforces them in memory.

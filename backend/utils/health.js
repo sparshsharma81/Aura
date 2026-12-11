@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-import { redis } from './redis.js';
+import { getRedisState, redis } from './redis.js';
 
 const TIMEOUT_MS = 1000;
 
@@ -28,9 +28,25 @@ const check = async (probe) => {
 };
 
 /**
- * GET /health and /api/health — pings MongoDB and Redis.
+ * Redis: ping only when the client is ready. While ioredis is retrying, report "reconnecting"
+ * with the attempt number and last error instead of a ping failure ("Stream isn't writeable").
+ * A ready client that doesn't answer is "unresponsive" (the heartbeat will force a reconnect).
+ */
+const checkRedis = async () => {
+  const info = getRedisState();
+  if (info.state === 'disabled') return { status: 'disabled' };
+  const details = { attempt: info.attempt, downForMs: info.downForMs, lastError: info.lastError };
+  if (info.state === 'reconnecting')
+    return { status: 'reconnecting', nextRetryMs: info.nextRetryMs, ...details };
+  if (info.state === 'down') return { status: 'down', ...details };
+  const ping = await check(() => redis.ping());
+  return ping.status === 'up' ? ping : { ...ping, status: 'unresponsive' };
+};
+
+/**
+ * GET /health and /api/health — checks MongoDB and Redis.
  *  200 { status: 'ok' }        both up
- *  200 { status: 'degraded' }  Redis down or not configured (the app falls back to MongoDB)
+ *  200 { status: 'degraded' }  Redis reconnecting/unresponsive/disabled (the app falls back to MongoDB)
  *  503 { status: 'error' }     MongoDB down
  * `database` is kept for clients of the previous version of this endpoint.
  */
@@ -40,7 +56,7 @@ export const healthCheck = async (req, res) => {
       if (mongoose.connection.readyState !== 1) throw new Error('not connected');
       return mongoose.connection.db.admin().ping();
     }),
-    redis ? check(() => redis.ping()) : Promise.resolve({ status: 'disabled' }),
+    checkRedis(),
   ]);
   const status = mongo.status !== 'up' ? 'error' : cache.status === 'up' ? 'ok' : 'degraded';
   res.set('Cache-Control', 'no-store');

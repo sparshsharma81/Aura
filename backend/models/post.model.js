@@ -28,8 +28,9 @@ const postSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-postSchema.index({ author: 1, createdAt: -1 });
+// Keyset pagination indexes: equality field first, then the (createdAt, _id) sort key.
+postSchema.index({ author: 1, createdAt: -1, _id: -1 });
 postSchema.index({ createdAt: -1, _id: -1 });
-postSchema.index({ hashtags: 1, createdAt: -1 });
+postSchema.index({ hashtags: 1, createdAt: -1, _id: -1 });
 
 export const Post = mongoose.model('Post', postSchema);

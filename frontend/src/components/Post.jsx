@@ -10,6 +10,7 @@ import useSafetyActions from '@/hooks/useSafetyActions';
 import { getErrorMessage } from '@/lib/api';
 import { ADMIN_USER_ID, API_URL } from '@/lib/config';
 import { postMedia } from '@/lib/media';
+import { commentCountOf } from '@/lib/utils';
 import { formatShortAgo } from '@/lib/time';
 import { setPosts, setSelectedPost, updatePost } from '@/redux/postSlice';
 
@@ -44,7 +45,7 @@ const Post = ({ post }) => {
 
   const liked = Boolean(post.likes?.some((id) => String(id) === String(user?._id)));
   const likeCount = post.likes?.length || 0;
-  const comments = post.comments || [];
+  const commentCount = commentCountOf(post);
   const isAuthor = String(user?._id) === String(post.author?._id);
   const canDelete = isAuthor || String(user?._id) === ADMIN_USER_ID;
   const media = postMedia(post);
@@ -87,7 +88,7 @@ const Post = ({ post }) => {
         { withCredentials: true },
       );
       if (res.data.success) {
-        dispatch(updatePost({ _id: post._id, comments: [res.data.comment, ...comments] }));
+        dispatch(updatePost({ _id: post._id, commentCount: commentCount + 1 }));
         setText('');
       }
     } catch (error) {
@@ -230,9 +231,9 @@ const Post = ({ post }) => {
             {post.editedAt && <span className="text-gray-500 text-xs ml-1">(edited)</span>}
           </p>
         )}
-        {comments.length > 0 && (
+        {commentCount > 0 && (
           <button onClick={openComments} className="text-gray-500">
-            View all {comments.length} comments
+            View all {commentCount} comments
           </button>
         )}
         <div className="flex items-center gap-2 pt-1">

@@ -24,7 +24,7 @@ const useGetAllPost = () => {
       setError(false);
       try {
         const res = await axios.get(`${API_URL}/api/v1/post/all`, {
-          params: cursor ? { before: cursor } : {},
+          params: cursor ? { cursor } : {},
           withCredentials: true,
         });
         if (res.data.success) dispatch(receiveFeedPage({ ...res.data, append: Boolean(cursor) }));

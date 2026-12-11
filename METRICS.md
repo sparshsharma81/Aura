@@ -67,3 +67,45 @@ Observations from reading the code:
   (plus the same for the viewer's own bookmarks): 511 KB for a 64-post profile.
 - `GET /post/:id/comment/all` returned every comment with no limit.
 - The feed recomputed the set of visible authors (a scan of all public users) on every request.
+
+## Step 1: Cursor pagination and slim post payloads
+
+What changed:
+
+- Opaque keyset cursor (`createdAt` + `_id`, base64url) on the feed, hashtag pages, own posts,
+  profile grids and comments. The legacy `?before=<postId>` parameter is still accepted.
+- Posts in lists and on the detail endpoint carry `commentCount` instead of every comment with its
+  author; comments load from `GET /post/:id/comment/all?cursor=` (20 per page, max 50).
+- Profile returns the first 24 posts plus `postsHasMore`/`postsCursor`; the rest comes from the new
+  `GET /user/:id/posts?cursor=`. The React profile grid and comment dialog infinite-scroll.
+- Indexes: `{author, createdAt, _id}`, `{hashtags, createdAt, _id}`, `{post, createdAt, _id}`
+  (comments). `explain()` on the local data set shows every paginated query as `IXSCAN` with no
+  in-memory `SORT` stage, examining only the documents it returns (feed: 11 docs, comments: 9,
+  profile page: 25, hashtag page: 11).
+
+**Not like-for-like:** profile and comments now return a first page (24 posts / 20 comments)
+instead of everything (64 posts / 74 comments), which is the point of the change. Feed and post
+detail return the same posts as before, minus the embedded comment arrays.
+
+| Run          | Endpoint | Avg latency | p95 latency | Req/s | Payload (raw) | Payload (gzip) | Non-2xx |
+| ------------ | -------- | ----------: | ----------: | ----: | ------------: | -------------: | ------: |
+| 0-baseline   | feed     |    334.4 ms |    562.7 ms |  29.9 |      121.1 KB |         9.0 KB |       0 |
+| 1-pagination | feed     |     59.1 ms |    110.5 ms | 168.9 |        9.4 KB |         1.5 KB |       0 |
+| 0-baseline   | profile  |    658.0 ms |    819.3 ms |  14.7 |      510.8 KB |        40.1 KB |       0 |
+| 1-pagination | profile  |     49.1 ms |     84.1 ms | 204.4 |       23.4 KB |         2.9 KB |       0 |
+| 0-baseline   | post     |     78.5 ms |    123.5 ms | 127.8 |       24.4 KB |         2.4 KB |       0 |
+| 1-pagination | post     |     37.8 ms |     65.9 ms | 264.9 |        1.3 KB |         0.4 KB |       0 |
+| 0-baseline   | comments |     53.5 ms |     86.2 ms | 188.0 |       23.1 KB |         2.1 KB |       0 |
+| 1-pagination | comments |     31.8 ms |     62.2 ms | 315.3 |        6.4 KB |         1.0 KB |       0 |
+
+Relative change vs. baseline:
+
+| Endpoint | Raw payload | Avg latency | p95 latency | Throughput |
+| -------- | ----------: | ----------: | ----------: | ---------: |
+| feed     |      −92.2% |      −82.3% |      −80.4% |      5.64× |
+| profile  |      −95.4% |      −92.5% |      −89.7% |     13.93× |
+| post     |      −94.7% |      −51.9% |      −46.6% |      2.07× |
+| comments |      −72.5% |      −40.5% |      −27.8% |      1.68× |
+
+Reproduce: `bash scripts/restart-bench-server.sh && node scripts/bench.js --label 1-pagination`
+(with `scripts/bench-env.sh` sourced).

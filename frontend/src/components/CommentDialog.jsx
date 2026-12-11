@@ -10,7 +10,9 @@ import MediaCarousel from './MediaCarousel';
 import { postMedia } from '@/lib/media';
 import axios from 'axios';
 import { toast } from 'sonner';
-import { setPosts, setSelectedPost } from '@/redux/postSlice';
+import { setPosts, setSelectedPost, updatePost } from '@/redux/postSlice';
+import { commentCountOf } from '@/lib/utils';
+import LoadMoreSentinel from './LoadMoreSentinel';
 import { getErrorMessage } from '@/lib/api';
 import { ADMIN_USER_ID, API_URL } from '@/lib/config';
 
@@ -18,6 +20,8 @@ const CommentDialog = ({ open, setOpen, scopePosts }) => {
   const [text, setText] = useState('');
   const { selectedPost, posts } = useSelector((store) => store.post);
   const [comment, setComment] = useState([]);
+  const [commentCursor, setCommentCursor] = useState(null);
+  const [loadingComments, setLoadingComments] = useState(false);
   const { user } = useSelector((store) => store.auth);
   const dispatch = useDispatch();
   const url = API_URL;
@@ -65,15 +69,55 @@ const CommentDialog = ({ open, setOpen, scopePosts }) => {
     const newPost = navPosts[newIdx];
     // Update selected post in redux so the rest of the app is in sync
     dispatch(setSelectedPost(newPost));
-    // Also update local comment list immediately for snappy UI
-    setComment(newPost.comments || []);
     setCurrentIndex(newIdx);
   };
-  useEffect(() => {
-    if (selectedPost) {
-      setComment(selectedPost.comments || []);
+
+  // Comments are loaded page by page (newest first) instead of being embedded in the post.
+  const selectedPostId = selectedPost?._id;
+  const fetchComments = async (postId, cursor) => {
+    setLoadingComments(true);
+    try {
+      const res = await axios.get(`${url}/api/v1/post/${postId}/comment/all`, {
+        params: cursor ? { cursor } : {},
+        withCredentials: true,
+      });
+      return res.data;
+    } finally {
+      setLoadingComments(false);
     }
-  }, [selectedPost]);
+  };
+
+  useEffect(() => {
+    if (!open || !selectedPostId) return undefined;
+    let cancelled = false;
+    setComment([]);
+    setCommentCursor(null);
+    fetchComments(selectedPostId)
+      .then((data) => {
+        if (cancelled) return;
+        setComment(data.comments || []);
+        setCommentCursor(data.hasMore ? data.nextCursor : null);
+      })
+      .catch(() => !cancelled && toast.error('Failed to load comments'));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, selectedPostId]);
+
+  const loadMoreComments = async () => {
+    if (!commentCursor || loadingComments) return;
+    const postId = selectedPostId;
+    try {
+      const data = await fetchComments(postId, commentCursor);
+      if (postId !== selectedPostId) return;
+      const known = new Set(comment.map((c) => String(c._id)));
+      setComment([...comment, ...(data.comments || []).filter((c) => !known.has(String(c._id)))]);
+      setCommentCursor(data.hasMore ? data.nextCursor : null);
+    } catch {
+      toast.error('Failed to load comments');
+    }
+  };
 
   // Keyboard navigation: left/right arrow to navigate when dialog is open
   useEffect(() => {
@@ -124,13 +168,8 @@ const CommentDialog = ({ open, setOpen, scopePosts }) => {
       );
 
       if (res.data.success) {
-        const updatedCommentData = [...comment, res.data.comment];
-        setComment(updatedCommentData);
-
-        const updatedPostData = posts.map((p) =>
-          p._id === selectedPost._id ? { ...p, comments: updatedCommentData } : p,
-        );
-        dispatch(setPosts(updatedPostData));
+        setComment([res.data.comment, ...comment]);
+        dispatch(updatePost({ _id: selectedPost._id, commentCount: commentCountOf(selectedPost) + 1 }));
         toast.success(res.data.message);
         setText('');
       }
@@ -238,6 +277,12 @@ const CommentDialog = ({ open, setOpen, scopePosts }) => {
               {comment.map((comment) => (
                 <Comment key={comment._id} comment={comment} />
               ))}
+              {commentCursor && (
+                <LoadMoreSentinel onVisible={loadMoreComments} loading={loadingComments} rootMargin="200px" />
+              )}
+              {!commentCursor && !loadingComments && comment.length === 0 && (
+                <p className="text-sm text-gray-500 text-center py-6">No comments yet.</p>
+              )}
             </div>
             <div className="p-4">
               <div className="flex items-center gap-2">

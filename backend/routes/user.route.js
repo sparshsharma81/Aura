@@ -10,6 +10,7 @@ import {
   getProfile,
   getSuggestedUsers,
   getUserByUsername,
+  getUserPosts,
   login,
   logout,
   register,
@@ -48,6 +49,7 @@ router.post('/follow-requests/:id/approve', validateObjectId, approveFollowReque
 router.post('/follow-requests/:id/decline', validateObjectId, declineFollowRequest);
 
 router.get('/:id/profile', validateObjectId, getProfile);
+router.get('/:id/posts', validateObjectId, getUserPosts);
 router.get('/:id/followers', validateObjectId, seeFollowers);
 router.get('/:id/following', validateObjectId, seeFollowing);
 router.post('/followorunfollow/:id', validateObjectId, followOrUnfollowUser);

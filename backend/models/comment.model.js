@@ -11,6 +11,6 @@ const commentSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-commentSchema.index({ post: 1, createdAt: -1 });
+commentSchema.index({ post: 1, createdAt: -1, _id: -1 });
 
 export const Comment = mongoose.model('Comment', commentSchema);

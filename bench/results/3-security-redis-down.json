@@ -1,0 +1,28 @@
+{
+  "label": "3-security-redis-down",
+  "at": "2026-12-11T14:17:27.046Z",
+  "A": "http://localhost:5056/api/v1",
+  "B": "http://localhost:5057/api/v1",
+  "results": {
+    "loginOperatorInjection": {
+      "status": 400,
+      "loggedIn": false
+    },
+    "failedLoginsPerAccountUntil429": 21,
+    "messagesPerMinuteUntil429": 61,
+    "messageSender": "user03",
+    "passwordHashFormat": "$2b$10$",
+    "validation": {
+      "register: object username": 400,
+      "register: bad email": 400,
+      "register: 100-char password": 400,
+      "comment: empty": 400,
+      "comment: object": 400,
+      "comment: 501 chars": 400,
+      "message: bad replyToId": 400,
+      "report: bad reason": 400,
+      "follow: object code": 400
+    },
+    "authRequestsPerIpUntil429AfterSteps1to5": 7
+  }
+}

@@ -35,8 +35,10 @@ export const errorHandler = (err, req, res, next) => {
   }
 
   if (statusCode >= 500) {
-    console.error(`[error] ${req.method} ${req.originalUrl}`, err);
+    (req.log || console).error({ err }, `Unhandled error in ${req.method} ${req.originalUrl}`);
     if (config.isProduction) message = 'Internal server error';
+    // Lets users quote an id that finds the exact log line.
+    return res.status(statusCode).json({ success: false, message, requestId: req.requestId });
   }
 
   res.status(statusCode).json({ success: false, message });

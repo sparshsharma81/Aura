@@ -16,7 +16,7 @@ const Comment = ({ comment }) => {
   const isMine = String(author?._id) === String(myId);
 
   return (
-    <div className="my-2 flex gap-3 items-start group">
+    <div data-testid="comment" className="my-2 flex gap-3 items-start group">
       <Link to={`/profile/${author?._id}`} className="shrink-0">
         <Avatar className="h-8 w-8">
           <AvatarImage src={author?.profilePicture} alt="" className="object-cover" />

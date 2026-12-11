@@ -25,11 +25,13 @@ import useSecurityCode from '@/hooks/useSecurityCode';
 import { getErrorMessage } from '@/lib/api';
 import { ADMIN_USER_ID, API_URL } from '@/lib/config';
 import { setSelectedUser, setUserProfile } from '@/redux/authSlice';
+import { commentCountOf } from '@/lib/utils';
 import { setSelectedPost } from '@/redux/postSlice';
 
 import CommentDialog from './CommentDialog';
 import FollowListDialog from './FollowListDialog';
 import FollowCodeCard from './FollowCodeCard';
+import LoadMoreSentinel from './LoadMoreSentinel';
 import ReportDialog from './safety/ReportDialog';
 import SuggestedBox from './SuggestedBox';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
@@ -53,6 +55,7 @@ const Profile = () => {
   const [commentDialogOpen, setCommentDialogOpen] = useState(false);
   const [followersOpen, setFollowersOpen] = useState(false);
   const [followingOpen, setFollowingOpen] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Wait until the profile for *this* URL has loaded (avoids flashing the previous profile).
   if (!userProfile || String(userProfile._id) !== String(userId)) {
@@ -127,6 +130,31 @@ const Profile = () => {
   };
 
   const displayedPosts = activeTab === 'posts' ? userProfile.posts || [] : userProfile.bookmarks || [];
+
+  // The profile response holds the first page of the grid; the rest is loaded on scroll.
+  const loadMorePosts = async () => {
+    if (loadingMore || !userProfile.postsHasMore || !userProfile.postsCursor) return;
+    setLoadingMore(true);
+    try {
+      const res = await axios.get(`${API_URL}/api/v1/user/${userProfile._id}/posts`, {
+        params: { cursor: userProfile.postsCursor },
+        withCredentials: true,
+      });
+      const known = new Set((userProfile.posts || []).map((p) => String(p._id)));
+      dispatch(
+        setUserProfile({
+          ...userProfile,
+          posts: [...(userProfile.posts || []), ...res.data.posts.filter((p) => !known.has(String(p._id)))],
+          postsHasMore: res.data.hasMore,
+          postsCursor: res.data.nextCursor,
+        }),
+      );
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to load more posts'));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const followButton = isFollowing ? (
     <Button onClick={handleFollowButton} disabled={busy} variant="secondary" className="h-8">
@@ -330,6 +358,7 @@ const Profile = () => {
                 {displayedPosts.map((post) => (
                   <button
                     key={post._id}
+                    data-testid="profile-post"
                     className="relative group aspect-square bg-gray-100"
                     onClick={() => {
                       dispatch(setSelectedPost(post));
@@ -351,13 +380,16 @@ const Profile = () => {
                           <Heart fill="white" size={18} /> {post.likes?.length || 0}
                         </span>
                         <span className="flex items-center gap-1.5">
-                          <MessageCircle fill="white" size={18} /> {post.comments?.length || 0}
+                          <MessageCircle fill="white" size={18} /> {commentCountOf(post)}
                         </span>
                       </div>
                     </div>
                   </button>
                 ))}
               </div>
+              {activeTab === 'posts' && userProfile.postsHasMore && (
+                <LoadMoreSentinel onVisible={loadMorePosts} loading={loadingMore} />
+              )}
             </>
           )}
         </div>

@@ -14,3 +14,6 @@ export const readFileAsDataURL = (file) => {
     reader.readAsDataURL(file);
   });
 };
+
+/** Number of comments on a post: the API sends `commentCount`; older payloads embedded `comments`. */
+export const commentCountOf = (post) => post?.commentCount ?? post?.comments?.length ?? 0;

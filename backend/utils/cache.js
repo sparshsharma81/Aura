@@ -1,4 +1,4 @@
-import { isRedisReady, onRedisReady, redis } from './redis.js';
+import { isRedisReady, onRedisReady, redis, reportRedisResult } from './redis.js';
 
 /**
  * Read-through JSON cache on Redis. Every function degrades to a no-op/miss when Redis is not
@@ -27,8 +27,9 @@ export const TTL = Object.freeze({
 export const cacheStats = { hits: 0, misses: 0, errors: 0 };
 
 const key = (name) => PREFIX + name;
-const fail = () => {
+const fail = (error) => {
   cacheStats.errors += 1;
+  reportRedisResult(error);
   return null;
 };
 
@@ -36,9 +37,10 @@ export const cacheGet = async (name) => {
   if (!isRedisReady()) return null;
   try {
     const raw = await redis.get(key(name));
+    reportRedisResult();
     return raw === null ? null : JSON.parse(raw);
-  } catch {
-    return fail();
+  } catch (error) {
+    return fail(error);
   }
 };
 
@@ -48,9 +50,10 @@ export const cacheMGet = async (names) => {
   if (!isRedisReady()) return names.map(() => null);
   try {
     const raws = await redis.mget(names.map(key));
+    reportRedisResult();
     return raws.map((raw) => (raw === null ? null : JSON.parse(raw)));
-  } catch {
-    fail();
+  } catch (error) {
+    fail(error);
     return names.map(() => null);
   }
 };
@@ -62,8 +65,8 @@ export const cacheSetMany = async (entries, ttlSeconds) => {
     const pipeline = redis.pipeline();
     for (const [name, value] of entries) pipeline.set(key(name), JSON.stringify(value), 'EX', ttlSeconds);
     await pipeline.exec();
-  } catch {
-    fail();
+  } catch (error) {
+    fail(error);
   }
 };
 
@@ -74,8 +77,8 @@ export const cacheDel = async (...names) => {
   if (!keys.length || !isRedisReady()) return;
   try {
     await redis.unlink(...keys);
-  } catch {
-    fail();
+  } catch (error) {
+    fail(error);
   }
 };
 
@@ -103,8 +106,8 @@ export const getFeedGen = async () => {
   if (!isRedisReady()) return null;
   try {
     return (await redis.get(key('feed:gen'))) || '0';
-  } catch {
-    return fail();
+  } catch (error) {
+    return fail(error);
   }
 };
 
@@ -118,8 +121,8 @@ export const purgeCache = async () => {
       if (keys.length) await redis.unlink(...keys);
       cursor = next;
     } while (cursor !== '0');
-  } catch {
-    fail();
+  } catch (error) {
+    fail(error);
   }
 };
 
@@ -142,8 +145,8 @@ export const invalidate = {
     if (!isRedisReady()) return;
     try {
       await redis.incr(key('feed:gen'));
-    } catch {
-      fail();
+    } catch (error) {
+      fail(error);
     }
   },
 };

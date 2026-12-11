@@ -1,6 +1,7 @@
 import Redis from 'ioredis';
 
 import config from '../config/env.js';
+import { logger } from './logger.js';
 
 /**
  * Shared Redis connection (cache + rate limiting). Redis is optional: with no REDIS_URL, or while
@@ -27,26 +28,26 @@ if (config.redisUrl) {
   let wasDown = false;
   client.on('ready', () => {
     ready = true;
-    console.info(`[redis] ${wasDown ? 'Reconnected' : 'Connected'}`);
+    logger.info(`[redis] ${wasDown ? 'Reconnected' : 'Connected'}`);
     readyListeners.forEach((listener) => listener({ reconnected: wasDown }));
   });
   client.on('end', () => {
     ready = false;
   });
   client.on('close', () => {
-    if (ready) console.warn('[redis] Connection lost; serving from MongoDB until it is back');
+    if (ready) logger.warn('[redis] Connection lost; serving from MongoDB until it is back');
     if (ready) wasDown = true;
     ready = false;
   });
   // Errors are expected while Redis is down; log them once per outage, not per retry.
   client.on('error', (error) => {
     if (!wasDown && !ready) {
-      console.warn(`[redis] Unavailable (${error.code || error.message}); caching is disabled for now`);
+      logger.warn(`[redis] Unavailable (${error.code || error.message}); caching is disabled for now`);
       wasDown = true;
     }
   });
 } else {
-  console.warn('[redis] REDIS_URL is not set: caching and shared rate limits are disabled');
+  logger.warn('[redis] REDIS_URL is not set: caching and shared rate limits are disabled');
 }
 
 export const redis = client;

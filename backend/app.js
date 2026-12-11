@@ -7,12 +7,12 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
-import mongoose from 'mongoose';
-import morgan from 'morgan';
 
 import config from './config/env.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
 import { apiLimiter } from './middlewares/rateLimit.js';
+import { healthCheck } from './utils/health.js';
+import { httpLogger, requestContext } from './utils/logger.js';
 import callRoute from './routes/call.route.js';
 import exploreRoute from './routes/explore.route.js';
 import messageRoute from './routes/message.route.js';
@@ -49,21 +49,18 @@ app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
   next();
 });
+app.use(httpLogger);
+app.use(requestContext);
 app.use(cors({ origin: config.corsOrigins, credentials: true }));
 app.use(compression());
-app.use(morgan(config.isProduction ? 'combined' : 'dev'));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 
+// Health: 200 "ok", 200 "degraded" (Redis down: app works without cache), 503 "error" (MongoDB down).
+app.get(['/health', '/api/health'], healthCheck);
+
 // API
-app.get('/api/health', (req, res) => {
-  res.status(200).json({
-    status: 'ok',
-    uptime: Math.round(process.uptime()),
-    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
-  });
-});
 
 app.use('/api', apiLimiter);
 app.use('/api/v1/user', userRoute);

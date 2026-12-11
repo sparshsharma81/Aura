@@ -16,7 +16,7 @@ for vus in $levels; do
   docker exec aura-redis-1 redis-cli FLUSHALL > /dev/null
   pid=$(netstat -ano | awk -v p=":$port " '$0 ~ p && /LISTENING/ {print $5; exit}')
   [ -n "$pid" ] && taskkill //PID "$pid" //F > /dev/null 2>&1 && sleep 1
-  node "$entry" > "bench/server-$port.log" 2>&1 &
+  node "$entry" > "${BENCH_LOG_DIR:-/tmp}/aura-server-$port.log" 2>&1 &
   for _ in $(seq 1 30); do curl -sf "localhost:$port/api/health" > /dev/null && break; sleep 1; done
   MSYS_NO_PATHCONV=1 docker run --rm \
     -v "$repo/load:/scripts" -v "$repo/bench/results:/results" \

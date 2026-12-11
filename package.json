@@ -12,6 +12,7 @@
     "dev": "nodemon --watch backend backend/index.js",
     "dev:client": "npm run dev --prefix frontend",
     "start": "node backend/index.js",
+    "test": "node --test \"backend/tests/**/*.test.js\"",
     "build": "npm install && npm install --prefix frontend && npm run build --prefix frontend",
     "lint": "eslint backend && npm run lint --prefix frontend",
     "format": "prettier --write .",

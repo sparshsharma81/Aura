@@ -183,3 +183,47 @@ bash scripts/restart-bench-server.sh
 node scripts/bench.js --label 2-redis-cache
 docker stop aura-redis-1 && node scripts/bench.js --label 2-redis-down; docker start aura-redis-1
 ```
+
+## Step 3: Security hardening
+
+Results from `scripts/security-check.js` (raw: `bench/results/3-security*.json`), run against
+**two** backend instances (`:5056`, `:5057`) with rate limits enabled, sharing one Redis.
+Requests alternate between the instances.
+
+| Check                                                | Before (baseline code)         | After, Redis up       | After, Redis down                   |
+| ---------------------------------------------------- | ------------------------------ | --------------------- | ----------------------------------- |
+| Login with `{"email":{"$gt":""}}` + a valid password | **200, logged in as `user01`** | 400                   | 400                                 |
+| Failed logins on one account before 429              | 20/IP limit only, per instance | 429 on attempt **11** | 429 on attempt 21 (10 per instance) |
+| Messages per user per minute before 429              | no limit                       | 429 on message **31** | 429 on message 61 (30 per instance) |
+| Malformed write payloads (9 cases)                   | not measured                   | all 400               | all 400                             |
+| Password hash format (new signup)                    | `$2b$10$` (bcrypt)             | `$2b$10$`             | `$2b$10$`                           |
+
+What changed:
+
+- **Validation (zod)** on register, login, new post, edit post, comment, send message, message
+  reaction, profile edit, follow, follow code and report creation
+  (`backend/validation/schemas.js`). Parsed values replace `req.body`, so query operators can no
+  longer reach MongoDB. Error messages match the ones the UI already showed.
+  - Found while testing: the login endpoint accepted `{"email": {"$gt": ""}}` and logged in as the
+    first account whose password matched (verified on the seeded data before the fix: HTTP 200 as
+    `user01`). Fixed by the login schema.
+  - Behaviour changes: new usernames must match `[a-zA-Z0-9._]{1,30}` (the same pattern used
+    for @mentions); passwords are capped at 72 characters (bcrypt ignores bytes after 72).
+- **Rate limiting on Redis** (`rate-limit-redis`), shared by all instances: global API limit
+  (1000/15 min/IP), auth (20/15 min/IP), failed logins per account (10/15 min, any IP; new),
+  messages (30/min/user; new). If Redis is unavailable each instance counts in memory, so limits
+  stay on (the Redis-down column above).
+- **Passwords:** already hashed with bcrypt (`bcryptjs`, cost 10) at signup; follow codes too.
+- **Secrets:** no hardcoded secrets in the working tree. Git history scanned for credential
+  patterns: the only matches were placeholders in an old README (`your_jwt_secret_key`, etc.).
+  `.env.example` documents every variable, including the new `REDIS_URL`. The server now warns at
+  startup if `JWT_SECRET` is shorter than 32 characters.
+
+Reproduce:
+
+```bash
+bash scripts/start-limited-servers.sh       # :5056 and :5057, rate limits ON
+node scripts/security-check.js              # Redis up
+docker stop aura-redis-1 && bash scripts/start-limited-servers.sh \
+  && node scripts/security-check.js --label 3-security-redis-down; docker start aura-redis-1
+```

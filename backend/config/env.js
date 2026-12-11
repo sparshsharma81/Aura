@@ -97,6 +97,12 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
+if (config.jwtSecret.length < 32) {
+  console.warn(
+    '[config] JWT_SECRET is shorter than 32 characters; use a long random value (see .env.example).',
+  );
+}
+
 if (!config.accessCode) {
   console.warn(
     '[config] ACCESS_CODE is not set: the Explore page and following private accounts are disabled.',

@@ -30,6 +30,8 @@ const config = Object.freeze({
   isProduction,
   port: Number(process.env.PORT) || 5000,
   mongoUrl: read('MONGO_URL', 'MONGO_URI'),
+  // Optional. Without it (or while it is down) the app runs without caching and with per-process rate limits.
+  redisUrl: process.env.REDIS_URL || null,
   jwtSecret: read('JWT_SECRET', 'SECRET_KEY'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '1d',
   adminUserId: read('ADMIN_USER_ID', 'SPECIAL_USER_ID') || null,

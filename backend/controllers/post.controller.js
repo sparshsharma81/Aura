@@ -7,11 +7,22 @@ import { Notification } from '../models/notification.model.js';
 import { Post } from '../models/post.model.js';
 import { User } from '../models/user.model.js';
 import { uploadImage, uploadVideo } from '../utils/cloudinary.js';
-import { getRelationshipFilters, isBlockedBetween } from '../utils/blocking.js';
+import { getAccess, getRelationshipFilters, isBlockedBetween } from '../utils/blocking.js';
+import {
+  cacheGet,
+  cacheMGet,
+  cacheSet,
+  cacheSetMany,
+  cached,
+  cachedWithStatus,
+  getFeedGen,
+  invalidate,
+  TTL,
+} from '../utils/cache.js';
 import { containsBlockedWords, escapeRegExp } from '../utils/moderation.js';
 import { notify, unnotify } from '../utils/notify.js';
 import { decodeCursor, NEWEST_FIRST, olderThanFilter, pageLimit, toPage } from '../utils/pagination.js';
-import { findPostById, findPostPage } from '../utils/postQueries.js';
+import { findPostById, findPostPage, findPosts } from '../utils/postQueries.js';
 import { extractHashtags, extractMentions } from '../utils/text.js';
 
 const AUTHOR_FIELDS = 'username profilePicture';
@@ -37,9 +48,25 @@ const visibleAuthorIds = async (viewerId, { excludeMuted = false } = {}) => {
 const canViewAuthor = async (viewerId, authorId) => {
   if (String(viewerId) === String(authorId)) return true;
   if (await isBlockedBetween(viewerId, authorId)) return false;
-  const author = await User.findById(authorId).select('isPrivate followers').lean();
+  const author = await getAccess(authorId);
   if (!author) return false;
-  return !author.isPrivate || (author.followers || []).some((id) => String(id) === String(viewerId));
+  return !author.isPrivate || author.followers.includes(String(viewerId));
+};
+
+/** Posts for `ids` in that order, from the post cache where possible (misses are loaded and cached). */
+const hydratePosts = async (ids) => {
+  const fromCache = await cacheMGet(ids.map((id) => `post:${id}`));
+  const missing = ids.filter((_, i) => !fromCache[i]);
+  const byId = new Map(fromCache.filter(Boolean).map((p) => [String(p._id), p]));
+  if (missing.length) {
+    const loaded = await findPosts({ _id: { $in: missing } });
+    loaded.forEach((p) => byId.set(String(p._id), p));
+    await cacheSetMany(
+      loaded.map((p) => [`post:${p._id}`, p]),
+      TTL.post,
+    );
+  }
+  return ids.map((id) => byId.get(String(id))).filter(Boolean);
 };
 
 const findPage = (filter, req) => findPostPage(filter, req.query);
@@ -104,24 +131,57 @@ export const addNewPost = async (req, res) => {
     author: authorId,
   });
   await User.updateOne({ _id: authorId }, { $push: { posts: post._id } });
+  await Promise.all([invalidate.post(post._id, authorId), invalidate.feeds()]);
   await post.populate({ path: 'author', select: '-password -email -followRequests' });
   await notifyMentions({ text: caption, actor: authorId, post: post._id });
 
-  return res
-    .status(201)
-    .json({
-      success: true,
-      message: 'Post created successfully',
-      post: { ...post.toObject(), commentCount: 0 },
-    });
+  return res.status(201).json({
+    success: true,
+    message: 'Post created successfully',
+    post: { ...post.toObject(), commentCount: 0 },
+  });
 };
 
 /** GET /api/v1/post/all?cursor=<nextCursor>&limit=10 — the home feed, newest first, paginated. */
 export const getAllPosts = async (req, res) => {
-  const page = await findPage(
-    { author: { $in: await visibleAuthorIds(req.id, { excludeMuted: true }) } },
-    req,
-  );
+  const { cursor = '', before = '', limit = '' } = req.query;
+  const gen = await getFeedGen();
+  const pageKey = gen !== null && `feed:${gen}:${req.id}:${cursor || before}:${limit}`;
+
+  // Cached page: only the ids are stored, so likes/comments (which invalidate post:<id>) stay fresh.
+  const cachedPage = pageKey && (await cacheGet(pageKey));
+  if (cachedPage) {
+    const posts = await hydratePosts(cachedPage.ids);
+    res.set('X-Cache', 'HIT');
+    return res.status(200).json({
+      success: true,
+      message: 'Posts fetched successfully',
+      posts,
+      hasMore: cachedPage.hasMore,
+      nextCursor: cachedPage.nextCursor,
+    });
+  }
+
+  const loadAuthors = () => visibleAuthorIds(req.id, { excludeMuted: true });
+  const authors =
+    gen === null
+      ? await loadAuthors()
+      : await cached(`feedauthors:${gen}:${req.id}`, TTL.feedAuthors, loadAuthors);
+  const page = await findPage({ author: { $in: authors } }, req);
+  if (pageKey) {
+    await Promise.all([
+      cacheSet(
+        pageKey,
+        { ids: page.posts.map((p) => p._id), hasMore: page.hasMore, nextCursor: page.nextCursor },
+        TTL.feedPage,
+      ),
+      cacheSetMany(
+        page.posts.map((p) => [`post:${p._id}`, p]),
+        TTL.post,
+      ),
+    ]);
+  }
+  res.set('X-Cache', 'MISS');
   return res.status(200).json({ success: true, message: 'Posts fetched successfully', ...page });
 };
 
@@ -142,11 +202,14 @@ export const getPostsByTag = async (req, res) => {
 
 /** GET /api/v1/post/:id — a single post (e.g. opened from a notification). */
 export const getPost = async (req, res) => {
-  const post = await findPostById(req.params.id);
+  const { value: post, hit } = await cachedWithStatus(`post:${req.params.id}`, TTL.post, () =>
+    findPostById(req.params.id),
+  );
   if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
   if (!(await canViewAuthor(req.id, post.author._id))) {
     return res.status(403).json({ success: false, message: 'This post is from a private account' });
   }
+  res.set('X-Cache', hit ? 'HIT' : 'MISS');
   return res.status(200).json({ success: true, post });
 };
 
@@ -173,6 +236,7 @@ export const editPost = async (req, res) => {
     { _id: post._id },
     { $set: { caption, hashtags: extractHashtags(caption), editedAt: new Date() } },
   );
+  await invalidate.post(post._id, post.author);
   await notifyMentions({ text: caption, previous, actor: req.id, post: post._id });
 
   const updated = await findPostById(post._id);
@@ -188,6 +252,7 @@ export const likePost = async (req, res) => {
   }
   const post = await Post.findByIdAndUpdate(req.params.id, { $addToSet: { likes: userId } });
   if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
+  await invalidate.post(post._id, post.author);
 
   const alreadyLiked = post.likes.some((id) => id.toString() === userId);
   if (!alreadyLiked) await notify({ recipient: post.author, actor: userId, type: 'like', post: post._id });
@@ -199,6 +264,7 @@ export const likePost = async (req, res) => {
 export const dislikePost = async (req, res) => {
   const post = await Post.findByIdAndUpdate(req.params.id, { $pull: { likes: req.id } });
   if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
+  await invalidate.post(post._id, post.author);
   await unnotify({ recipient: post.author, actor: req.id, type: 'like', post: post._id });
 
   return res.status(200).json({ success: true, message: 'Post disliked successfully' });
@@ -226,6 +292,7 @@ export const addComment = async (req, res) => {
 
   const comment = await Comment.create({ text, author: authorId, post: postId });
   await Post.updateOne({ _id: postId }, { $push: { comments: comment._id } });
+  await invalidate.post(postId, post.author);
   await comment.populate({ path: 'author', select: AUTHOR_FIELDS });
 
   await notify({ recipient: post.author, actor: authorId, type: 'comment', post: post._id, text });
@@ -267,6 +334,7 @@ export const deletePost = async (req, res) => {
     User.updateOne({ _id: post.author }, { $pull: { posts: postId } }),
     User.updateMany({ bookmarks: postId }, { $pull: { bookmarks: postId } }),
   ]);
+  await Promise.all([invalidate.post(postId, post.author), invalidate.feeds()]);
 
   return res.status(200).json({ success: true, message: 'Post deleted' });
 };

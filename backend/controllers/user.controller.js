@@ -15,6 +15,7 @@ import { uploadImage } from '../utils/cloudinary.js';
 import { ACCESS_ERRORS, checkCode, normalizeCode, sendAccessError } from '../utils/accessCode.js';
 import { baseCookieOptions, UNLOCK_COOKIE } from '../utils/cookies.js';
 import { getRelationshipFilters, isBlockedBetween } from '../utils/blocking.js';
+import { cachedWithStatus, invalidate, purgeCache, TTL } from '../utils/cache.js';
 import { escapeRegExp } from '../utils/moderation.js';
 import { notify, unnotify } from '../utils/notify.js';
 import { NEWEST_FIRST } from '../utils/pagination.js';
@@ -104,14 +105,16 @@ const PROFILE_PAGE_SIZE = 24;
 const includesId = (list = [], id) => list.some((value) => String(value) === String(id));
 
 /** Makes `followerId` follow `targetId` (and clears any pending request). */
-const establishFollow = (followerId, targetId) =>
-  Promise.all([
+const establishFollow = async (followerId, targetId) => {
+  await Promise.all([
     User.updateOne({ _id: followerId }, { $addToSet: { following: targetId } }),
     User.updateOne(
       { _id: targetId },
       { $addToSet: { followers: followerId }, $pull: { followRequests: followerId } },
     ),
   ]);
+  await Promise.all([invalidate.users(followerId, targetId), invalidate.feeds()]);
+};
 
 /** Follow codes are numbers the owner chooses (4–8 digits). */
 const FOLLOW_CODE_PATTERN = /^\d{4,8}$/;
@@ -121,24 +124,33 @@ const FOLLOW_CODE_PATTERN = /^\d{4,8}$/;
  * Private accounts: non-followers get the header (name, photo, counts) but no posts.
  */
 export const getProfile = async (req, res) => {
-  const isOwnProfile = req.params.id === req.id;
-  const base = await User.findById(req.params.id)
-    .select('isPrivate followers followRequests posts blocked')
-    .lean();
-  if (!base) return res.status(404).json({ success: false, message: 'User not found' });
+  const profileId = req.params.id;
+  if (profileId === req.id) {
+    const user = await loadOwnProfile(req.id);
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+    return res.status(200).json({ success: true, message: 'User profile fetched successfully', user });
+  }
+
+  const { value: snapshot, hit } = await cachedWithStatus(`profile:${profileId}`, TTL.profile, () =>
+    loadProfileSnapshot(profileId),
+  );
+  if (!snapshot) return res.status(404).json({ success: false, message: 'User not found' });
 
   // Blocked by them: the profile simply isn't available (like Instagram).
-  if (!isOwnProfile && includesId(base.blocked, req.id)) {
+  if (snapshot.blocked.includes(String(req.id))) {
     return res.status(404).json({ success: false, message: "Sorry, this page isn't available." });
   }
+  const { blockedByMe, muted } = await getRelationshipFilters(req.id);
+  res.set('X-Cache', hit ? 'HIT' : 'MISS');
   // Blocked by you: show only the header with an Unblock option.
-  const blockedByMe = !isOwnProfile && Boolean(await User.exists({ _id: req.id, blocked: req.params.id }));
-  if (blockedByMe) {
-    const header = await User.findById(req.params.id).select('username profilePicture').lean();
+  if (blockedByMe.has(profileId)) {
+    const { _id, username, profilePicture } = snapshot.user;
     return res.status(200).json({
       success: true,
       user: {
-        ...header,
+        _id,
+        username,
+        profilePicture,
         posts: [],
         bookmarks: [],
         followers: [],
@@ -149,31 +161,69 @@ export const getProfile = async (req, res) => {
       },
     });
   }
-  const mutedByMe = !isOwnProfile && Boolean(await User.exists({ _id: req.id, muted: req.params.id }));
 
-  const locked = base.isPrivate && !isOwnProfile && !includesId(base.followers, req.id);
-
-  const fields = isOwnProfile ? '-password -followRequests -blocked -muted' : PUBLIC_USER_FIELDS;
-  const [doc, postPage, bookmarks] = await Promise.all([
-    User.findById(req.params.id).select(`${fields} -posts -bookmarks`),
-    locked ? null : findPostPage({ author: req.params.id }, { limit: PROFILE_PAGE_SIZE }),
-    isOwnProfile ? findBookmarkedPosts(req.id) : [],
-  ]);
-  const user = doc.toObject();
-
-  // Accounts created before a field existed don't have it in the database (lean() skips schema defaults).
-  user.postsCount = base.posts?.length || 0;
-  // First page of the grid; the rest comes from GET /user/:id/posts?cursor=<postsCursor>.
-  user.posts = postPage?.posts || [];
-  user.postsHasMore = Boolean(postPage?.hasMore);
-  user.postsCursor = postPage?.nextCursor || null;
-  user.bookmarks = bookmarks; // saved posts are private, like on Instagram
-  user.isLocked = locked;
-  user.mutedByMe = mutedByMe;
-  user.requested = includesId(base.followRequests, req.id);
-  if (isOwnProfile) user.followRequestsCount = base.followRequests?.length || 0;
-
+  const locked = snapshot.isPrivate && !snapshot.followers.includes(String(req.id));
+  const page = locked ? null : snapshot.postPage;
+  const user = {
+    ...snapshot.user,
+    postsCount: snapshot.postsCount,
+    // First page of the grid; the rest comes from GET /user/:id/posts?cursor=<postsCursor>.
+    posts: page?.posts || [],
+    postsHasMore: Boolean(page?.hasMore),
+    postsCursor: page?.nextCursor || null,
+    bookmarks: [], // saved posts are private, like on Instagram
+    isLocked: locked,
+    mutedByMe: muted.has(profileId),
+    requested: snapshot.followRequests.includes(String(req.id)),
+  };
   return res.status(200).json({ success: true, message: 'User profile fetched successfully', user });
+};
+
+/**
+ * Everything about a profile that does not depend on who is looking; cached as profile:<id> and
+ * invalidated by invalidate.users() / invalidate.post(). Viewer-specific fields are derived per request.
+ */
+const loadProfileSnapshot = async (userId) => {
+  const base = await User.findById(userId).select('isPrivate followers followRequests posts blocked').lean();
+  if (!base) return null;
+  const [doc, postPage] = await Promise.all([
+    User.findById(userId).select(`${PUBLIC_USER_FIELDS} -posts -bookmarks`),
+    findPostPage({ author: userId }, { limit: PROFILE_PAGE_SIZE }),
+  ]);
+  if (!doc) return null;
+  return {
+    // toObject() applies schema defaults that older accounts may lack in the database.
+    user: doc.toObject(),
+    isPrivate: Boolean(base.isPrivate),
+    followers: (base.followers || []).map(String),
+    followRequests: (base.followRequests || []).map(String),
+    blocked: (base.blocked || []).map(String),
+    postsCount: base.posts?.length || 0,
+    postPage,
+  };
+};
+
+/** Your own profile: private fields and saved posts included, never cached. */
+const loadOwnProfile = async (userId) => {
+  const [doc, base, postPage, bookmarks] = await Promise.all([
+    User.findById(userId).select('-password -followRequests -blocked -muted -posts -bookmarks'),
+    User.findById(userId).select('followRequests posts').lean(),
+    findPostPage({ author: userId }, { limit: PROFILE_PAGE_SIZE }),
+    findBookmarkedPosts(userId),
+  ]);
+  if (!doc || !base) return null;
+  return {
+    ...doc.toObject(),
+    postsCount: base.posts?.length || 0,
+    posts: postPage.posts,
+    postsHasMore: postPage.hasMore,
+    postsCursor: postPage.nextCursor,
+    bookmarks,
+    isLocked: false,
+    mutedByMe: false,
+    requested: false,
+    followRequestsCount: base.followRequests?.length || 0,
+  };
 };
 
 /** The viewer's saved posts, newest first (comments are not embedded, see POST_PROJECTION). */
@@ -231,6 +281,11 @@ export const editProfile = async (req, res) => {
   // Going public accepts every pending follow request (like Instagram).
   const pending = !user.isPrivate && wasPrivate ? [...user.followRequests] : [];
   await user.save();
+
+  await invalidate.users(user._id);
+  if (wasPrivate !== user.isPrivate) await invalidate.feeds();
+  // Cached posts embed the author's avatar.
+  if (req.file) await invalidate.posts(await Post.find({ author: user._id }).distinct('_id'));
 
   if (pending.length) {
     await Promise.all(pending.map((requesterId) => establishFollow(requesterId, user._id)));
@@ -334,6 +389,7 @@ export const followOrUnfollowUser = async (req, res) => {
       User.updateOne({ _id: targetId }, { $pull: { followers: me } }),
       unnotify({ recipient: targetId, actor: me, type: 'follow' }),
     ]);
+    await Promise.all([invalidate.users(me, targetId), invalidate.feeds()]);
     return res.status(200).json({ success: true, type: 'unfollowed', message: 'Unfollowed successfully' });
   }
 
@@ -342,12 +398,14 @@ export const followOrUnfollowUser = async (req, res) => {
   if (target.isPrivate && !code) {
     if (includesId(target.followRequests, me)) {
       await User.updateOne({ _id: targetId }, { $pull: { followRequests: me } });
+      await invalidate.users(targetId);
       await unnotify({ recipient: targetId, actor: me, type: 'follow_request' });
       return res
         .status(200)
         .json({ success: true, type: 'request_cancelled', message: 'Follow request cancelled' });
     }
     await User.updateOne({ _id: targetId }, { $addToSet: { followRequests: me } });
+    await invalidate.users(targetId);
     await notify({ recipient: targetId, actor: me, type: 'follow_request' });
     return res.status(200).json({ success: true, type: 'requested', message: 'Follow request sent' });
   }
@@ -399,6 +457,7 @@ export const approveFollowRequest = async (req, res) => {
 export const declineFollowRequest = async (req, res) => {
   const requesterId = req.params.id;
   const { modifiedCount } = await User.updateOne({ _id: req.id }, { $pull: { followRequests: requesterId } });
+  await invalidate.users(req.id);
   await unnotify({ recipient: req.id, actor: requesterId, type: 'follow_request' });
   if (!modifiedCount)
     return res.status(404).json({ success: false, message: 'No pending request from this user' });
@@ -501,6 +560,8 @@ export const removeUser = async (req, res) => {
     });
 
     if (!found) return res.status(404).json({ success: false, message: 'User not found' });
+    // The removal touched posts, profiles and relationships everywhere: drop the whole cache.
+    await purgeCache();
 
     return res
       .status(200)

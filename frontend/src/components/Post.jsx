@@ -152,7 +152,7 @@ const Post = ({ post }) => {
   const longCaption = caption.length > CAPTION_PREVIEW && !expanded;
 
   return (
-    <article className="my-4 sm:my-8 w-full max-w-[470px] mx-auto">
+    <article data-testid="post" className="my-4 sm:my-8 w-full max-w-[470px] mx-auto">
       {/* Header */}
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-2 min-w-0">

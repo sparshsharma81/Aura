@@ -19,6 +19,11 @@ export default [
     },
   },
   {
+    // Playwright tests run in Node; callbacks passed to page.evaluate() run in the browser.
+    files: ['e2e/**/*.js', 'playwright.config.js'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
     // k6 load-test scripts run in k6's JavaScript runtime, not Node.
     files: ['load/**/*.js'],
     languageOptions: { globals: { __ENV: 'readonly', __VU: 'readonly', __ITER: 'readonly' } },

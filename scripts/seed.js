@@ -85,7 +85,17 @@ const COMMENTS = [
   'Totally agree',
   'Can you share the recipe?',
 ];
-const IMAGE = (i) => `https://res.cloudinary.com/demo/image/upload/v1/samples/seed-${i % 40}.jpg`;
+// SEED_LOCAL_IMAGES=1 (e2e tests): use images served by the frontend so screenshots show real pictures.
+// Off by default so benchmark payloads stay identical to the recorded runs.
+const LOCAL_IMAGES = ['/Aura.png', '/Aura1.png', '/aur3.png', '/profile.jpeg'];
+const IMAGE = (i) =>
+  process.env.SEED_LOCAL_IMAGES === '1'
+    ? LOCAL_IMAGES[i % LOCAL_IMAGES.length]
+    : `https://res.cloudinary.com/demo/image/upload/v1/samples/seed-${i % 40}.jpg`;
+const AVATAR = (i) =>
+  process.env.SEED_LOCAL_IMAGES === '1'
+    ? '/profile.jpeg'
+    : `https://res.cloudinary.com/demo/image/upload/v1/avatars/a-${i % 20}.jpg`;
 
 const sentence = (min, max) => Array.from({ length: randInt(min, max) }, () => pick(WORDS)).join(' ');
 
@@ -106,7 +116,7 @@ const run = async () => {
       username: `user${n}`,
       email: `user${n}@example.test`,
       password,
-      profilePicture: `https://res.cloudinary.com/demo/image/upload/v1/avatars/a-${i % 20}.jpg`,
+      profilePicture: AVATAR(i),
       bio: sentence(3, 10),
       gender: i % 2 ? 'female' : 'male',
       isPrivate: i >= USERS - PRIVATE_USERS,

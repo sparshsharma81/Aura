@@ -358,6 +358,7 @@ const Profile = () => {
                 {displayedPosts.map((post) => (
                   <button
                     key={post._id}
+                    data-testid="profile-post"
                     className="relative group aspect-square bg-gray-100"
                     onClick={() => {
                       dispatch(setSelectedPost(post));

@@ -99,6 +99,19 @@ node scripts/verify-cache.js             # cache invalidation checks
 bash scripts/run-k6.sh 4-k6 backend/index.js 5055 50 100 200   # k6 load test (Docker)
 ```
 
+### End-to-end tests (Playwright)
+
+```bash
+docker compose up -d
+npx playwright install chromium   # first time only
+npm run test:e2e
+```
+
+`playwright.config.js` builds the frontend, re-seeds a separate local database (`aura_e2e`) and
+serves the app on `:5070`. The tests cover login, signup validation, feed infinite scroll, paginated
+comments, the paginated profile grid, and messaging (including live delivery to a second browser
+over Socket.IO). Screenshots of each screen are written to [e2e/screenshots/](e2e/screenshots/).
+
 ## Getting started
 
 ### Prerequisites

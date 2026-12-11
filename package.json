@@ -19,7 +19,8 @@
     "db:cleanup": "node backend/scripts/cleanup-orphans.js",
     "infra:up": "docker compose up -d",
     "seed": "node scripts/seed.js",
-    "bench": "node scripts/bench.js"
+    "bench": "node scripts/bench.js",
+    "test:e2e": "playwright test"
   },
   "repository": {
     "type": "git",
@@ -50,6 +51,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "autocannon": "^8.0.0",
     "eslint": "^10.15.0",
     "globals": "^17.14.0",

@@ -16,35 +16,36 @@ register, login and logout requires it; send requests with credentials (`withCre
 
 ## Users: `/user`
 
-| Method   | Path                    | Body / query                                                                       | Response data                                                                  |
-| -------- | ----------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `POST`   | `/register`             | `{ username, email, password }` (password ≥ 6 chars)                               | —                                                                              |
-| `POST`   | `/login`                | `{ email, password }`                                                              | `user`                                                                         |
-| `GET`    | `/logout`               | —                                                                                  | —                                                                              |
-| `GET`    | `/:id/profile`          | —                                                                                  | `user` with populated `posts` and `bookmarks` (email only on your own profile) |
-| `POST`   | `/profile/edit`         | multipart: `bio`, `gender` (`male`\|`female`), `isPrivate`, `profilePhoto` (image) | `user`                                                                         |
-| `GET`    | `/suggested`            | —                                                                                  | `users` (up to 15)                                                             |
-| `GET`    | `/search`               | `?query=<text>`                                                                    | `users` (up to 20), `totalResults`                                             |
-| `GET`    | `/:id/followers`        | —                                                                                  | `followers`                                                                    |
-| `GET`    | `/:id/following`        | —                                                                                  | `following`                                                                    |
-| `POST`   | `/followorunfollow/:id` | —                                                                                  | `type`: `followed` \| `unfollowed`                                             |
-| `DELETE` | `/remove/:id`           | — (admin only)                                                                     | —                                                                              |
+| Method   | Path                    | Body / query                                                                       | Response data                                                                                                                   |
+| -------- | ----------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/register`             | `{ username, email, password }` (password ≥ 6 chars)                               | —                                                                                                                               |
+| `POST`   | `/login`                | `{ email, password }`                                                              | `user`                                                                                                                          |
+| `GET`    | `/logout`               | —                                                                                  | —                                                                                                                               |
+| `GET`    | `/:id/profile`          | —                                                                                  | `user` with the first 24 `posts` (+ `postsHasMore`, `postsCursor`), `bookmarks` on your own profile; posts carry `commentCount` |
+| `GET`    | `/:id/posts?cursor=`    | —                                                                                  | Next page of a profile grid: `posts`, `hasMore`, `nextCursor`                                                                   |
+| `POST`   | `/profile/edit`         | multipart: `bio`, `gender` (`male`\|`female`), `isPrivate`, `profilePhoto` (image) | `user`                                                                                                                          |
+| `GET`    | `/suggested`            | —                                                                                  | `users` (up to 15)                                                                                                              |
+| `GET`    | `/search`               | `?query=<text>`                                                                    | `users` (up to 20), `totalResults`                                                                                              |
+| `GET`    | `/:id/followers`        | —                                                                                  | `followers`                                                                                                                     |
+| `GET`    | `/:id/following`        | —                                                                                  | `following`                                                                                                                     |
+| `POST`   | `/followorunfollow/:id` | —                                                                                  | `type`: `followed` \| `unfollowed`                                                                                              |
+| `DELETE` | `/remove/:id`           | — (admin only)                                                                     | —                                                                                                                               |
 
 Register and login are limited to 20 requests per 15 minutes per IP. The whole API is limited to 300.
 
 ## Posts: `/post`
 
-| Method   | Path               | Body                                              | Response data                                                               |
-| -------- | ------------------ | ------------------------------------------------- | --------------------------------------------------------------------------- |
-| `POST`   | `/addpost`         | multipart: `image` (required, ≤ 10 MB), `caption` | `post`                                                                      |
-| `GET`    | `/all`             | —                                                 | `posts`: feed of public accounts, private accounts you follow, and your own |
-| `GET`    | `/userpost/all`    | —                                                 | `posts` by the current user                                                 |
-| `GET`    | `/:id/like`        | —                                                 | —                                                                           |
-| `GET`    | `/:id/dislike`     | —                                                 | —                                                                           |
-| `POST`   | `/:id/comment`     | `{ text }` (≤ 500 chars, profanity-filtered)      | `comment`                                                                   |
-| `GET`    | `/:id/comment/all` | —                                                 | `comments`                                                                  |
-| `GET`    | `/:id/bookmark`    | —                                                 | `type`: `saved` \| `unsaved`                                                |
-| `DELETE` | `/delete/:id`      | — (author or admin)                               | —                                                                           |
+| Method   | Path                                | Body                                              | Response data                                                               |
+| -------- | ----------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------- |
+| `POST`   | `/addpost`                          | multipart: `image` (required, ≤ 10 MB), `caption` | `post`                                                                      |
+| `GET`    | `/all`                              | —                                                 | `posts`: feed of public accounts, private accounts you follow, and your own |
+| `GET`    | `/userpost/all?cursor=`             | —                                                 | `posts` by the current user, paginated (`hasMore`, `nextCursor`)            |
+| `GET`    | `/:id/like`                         | —                                                 | —                                                                           |
+| `GET`    | `/:id/dislike`                      | —                                                 | —                                                                           |
+| `POST`   | `/:id/comment`                      | `{ text }` (≤ 500 chars, profanity-filtered)      | `comment`                                                                   |
+| `GET`    | `/:id/comment/all?cursor=&limit=20` | —                                                 | `comments` newest first (max 50 per page), `hasMore`, `nextCursor`          |
+| `GET`    | `/:id/bookmark`                     | —                                                 | `type`: `saved` \| `unsaved`                                                |
+| `DELETE` | `/delete/:id`                       | — (author or admin)                               | —                                                                           |
 
 ## Messages: `/message`
 
@@ -118,13 +119,13 @@ New notifications are also pushed live over Socket.IO as `notification`.
 
 ## More posts & chat endpoints
 
-| Method | Path                                 | Notes                                                                                                |
-| ------ | ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `POST` | `/post/addpost`                      | multipart `media` (up to 10 photos, or 1 video ≤ 50 MB) + `caption` (#hashtags, @mentions)           |
-| `GET`  | `/post/all?before=<postId>&limit=10` | Paginated feed: `posts`, `hasMore`, `nextCursor`                                                     |
-| `GET`  | `/post/:id` · `PATCH /post/:id`      | Single post · edit caption (author only)                                                             |
-| `GET`  | `/post/tag/:tag`                     | Posts with a hashtag                                                                                 |
-| `POST` | `/message/send/:id`                  | Also accepts `image` (multipart), `replyToId`, `storyId` + `kind: 'story_reply' \| 'story_reaction'` |
-| `POST` | `/message/:messageId/react`          | `{ emoji }`; same emoji again removes it; pushed live as `messageReaction`                           |
+| Method | Path                                     | Notes                                                                                                                                 |
+| ------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/post/addpost`                          | multipart `media` (up to 10 photos, or 1 video ≤ 50 MB) + `caption` (#hashtags, @mentions)                                            |
+| `GET`  | `/post/all?cursor=<nextCursor>&limit=10` | Paginated feed: `posts` (with `commentCount`, no embedded comments), `hasMore`, `nextCursor` (opaque). `?before=<postId>` still works |
+| `GET`  | `/post/:id` · `PATCH /post/:id`          | Single post · edit caption (author only)                                                                                              |
+| `GET`  | `/post/tag/:tag`                         | Posts with a hashtag                                                                                                                  |
+| `POST` | `/message/send/:id`                      | Also accepts `image` (multipart), `replyToId`, `storyId` + `kind: 'story_reply' \| 'story_reaction'`                                  |
+| `POST` | `/message/:messageId/react`              | `{ emoji }`; same emoji again removes it; pushed live as `messageReaction`                                                            |
 
 Calls are logged in the chat automatically (`kind: 'call'`, `call: { type, status, duration }`).

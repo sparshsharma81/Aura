@@ -227,3 +227,60 @@ node scripts/security-check.js              # Redis up
 docker stop aura-redis-1 && bash scripts/start-limited-servers.sh \
   && node scripts/security-check.js --label 3-security-redis-down; docker start aura-redis-1
 ```
+
+## Step 4: Load test (k6, mixed workload with Socket.IO)
+
+Script: [`load/k6-social.js`](load/k6-social.js), runner: `scripts/run-k6.sh`. k6 0.57.0 runs in
+Docker and reaches the backend through `host.docker.internal` (Docker Desktop NAT), on the same
+laptop as the server and databases.
+
+Workload per virtual user (VU), with 0.5–1.5 s think time between actions:
+feed → next feed page → open 2 random posts (detail + comments) → 30% like/unlike, 10% comment →
+open an author's profile → 20% send a direct message. Alongside, 20% as many socket VUs hold real
+Socket.IO connections (Engine.IO v4 handshake, ping/pong, reconnect every 20 s) and count the
+`newMessage` events pushed to them. Each level runs 60 s; before each level the database is
+re-seeded, Redis flushed and the server restarted. Error rate = failed HTTP requests (non-2xx/3xx
+or network errors) of the browsing VUs; the 50 logins in `setup()` are excluded.
+
+**Before** = baseline code (commit `25e7f06`: original app + the benchmark-only rate-limit switch).
+**After** = this branch after Step 3 (pagination + Redis cache + validation/rate limiting, with
+`RATE_LIMIT_DISABLED=true` so the test measures capacity, not 429s).
+
+| Run               | VUs (+ socket VUs) | HTTP requests | Req/s | Avg latency | p95 latency | p99 latency | Error rate | Socket sessions | `newMessage` events |
+| ----------------- | -----------------: | ------------: | ----: | ----------: | ----------: | ----------: | ---------: | --------------: | ------------------: |
+| 4-k6-baseline-50  |           50 (+10) |          1739 |  21.2 |      1.24 s |      3.64 s |      8.34 s |      0.00% |              30 |                  12 |
+| 4-k6-baseline-100 |          100 (+20) |          2030 |  22.5 |      2.87 s |      8.65 s |     21.30 s |      0.00% |              60 |                  19 |
+| 4-k6-baseline-200 |          200 (+40) |          2287 |  23.9 |      6.15 s |     18.47 s |     52.42 s |      0.70% |             119 |                  19 |
+| 4-k6-50           |           50 (+10) |          4014 |  55.7 |     32.8 ms |     88.1 ms |    530.5 ms |      0.00% |              30 |                  23 |
+| 4-k6-100          |          100 (+20) |          7838 | 107.5 |     53.0 ms |    134.4 ms |    739.8 ms |      0.00% |              60 |                 132 |
+| 4-k6-200          |          200 (+40) |         14265 | 195.8 |    133.8 ms |    390.1 ms |      1.38 s |      0.00% |             120 |                 458 |
+
+| VUs | Throughput (after ÷ before) | p95 latency change | Feed p95 (before → after) | Profile p95 (before → after) |
+| --: | --------------------------: | -----------------: | ------------------------: | ---------------------------: |
+|  50 |                        2.6× |             −97.6% |           2.71 s → 563 ms |              8.91 s → 110 ms |
+| 100 |                        4.8× |             −98.4% |           6.80 s → 769 ms |             24.32 s → 146 ms |
+| 200 |                        8.2× |             −97.9% |          15.11 s → 1.42 s |             57.51 s → 439 ms |
+
+Reading the results:
+
+- The baseline is saturated already at 50 VUs: throughput stays at ~21–24 req/s however many users
+  are added, so latency grows with the queue (p95 18.5 s at 200 VUs) and 0.70% of requests failed
+  (connection timeouts) at 200 VUs.
+- After the changes, throughput grows with the number of users (~1 req/s per VU, which is what the
+  think time allows), with 0 failed requests at every level. Latency does rise at 200 VUs
+  (p95 390 ms, p99 1.38 s), so this single Node process on this laptop is approaching its limit there.
+- The feed has the highest p95 after the changes: every level starts from a cold cache with all
+  VUs requesting their first feed page at once, and per-viewer feed pages are cache misses the
+  first time.
+- Realtime: every socket session connected (0 rejected) at every level; `newMessage` counts depend
+  on how many messages happened to target a user with an open socket, so they are a delivery
+  sanity check rather than a throughput metric. Socket.IO delivery latency was not measured.
+
+Reproduce:
+
+```bash
+git archive 25e7f06 backend | tar -x -C bench/baseline-src   # baseline code (gitignored)
+bash scripts/run-k6.sh 4-k6-baseline bench/baseline-src/backend/index.js 5060 50 100 200
+bash scripts/run-k6.sh 4-k6 backend/index.js 5055 50 100 200
+node scripts/k6-table.js bench/results/4-k6-*.json
+```

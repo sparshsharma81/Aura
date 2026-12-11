@@ -30,4 +30,4 @@ Thumbs.db
 # Misc
 coverage/
 *.local
-bench/server.log
+bench/server*.log

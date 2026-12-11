@@ -6,7 +6,7 @@ export default [
   { ignores: ['frontend/**', 'node_modules/**', 'docs/**'] },
   js.configs.recommended,
   {
-    files: ['backend/**/*.js', '*.js'],
+    files: ['backend/**/*.js', 'scripts/**/*.js', 'bench/**/*.js', '*.js'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',

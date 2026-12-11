@@ -33,6 +33,8 @@ const config = Object.freeze({
   jwtSecret: read('JWT_SECRET', 'SECRET_KEY'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '1d',
   adminUserId: read('ADMIN_USER_ID', 'SPECIAL_USER_ID') || null,
+  // Benchmarks only: lets load tests run without hitting the per-IP limits. Ignored in production.
+  rateLimitDisabled: !isProduction && process.env.RATE_LIMIT_DISABLED === 'true',
   // Security code for the Explore page and following private accounts.
   accessCode: process.env.ACCESS_CODE?.trim() || null,
   // WebRTC ICE servers for calls. STUN is free/public; TURN (optional) relays media

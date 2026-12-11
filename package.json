@@ -16,7 +16,10 @@
     "lint": "eslint backend && npm run lint --prefix frontend",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "db:cleanup": "node backend/scripts/cleanup-orphans.js"
+    "db:cleanup": "node backend/scripts/cleanup-orphans.js",
+    "infra:up": "docker compose up -d",
+    "seed": "node scripts/seed.js",
+    "bench": "node scripts/bench.js"
   },
   "repository": {
     "type": "git",
@@ -43,6 +46,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "autocannon": "^8.0.0",
     "eslint": "^10.15.0",
     "globals": "^17.14.0",
     "nodemon": "^3.1.14",

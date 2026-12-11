@@ -46,7 +46,7 @@ one-to-one in real time with live notifications and online presence.
 
 **Frontend:** React 19, Vite, Redux Toolkit + redux-persist, React Router, Tailwind CSS 4, Radix UI / shadcn/ui, Axios, Socket.IO client
 
-**Backend:** Node.js 20+, Express 5, MongoDB with Mongoose, Socket.IO, JSON Web Tokens, bcrypt, Multer, Sharp, Cloudinary, Helmet, express-rate-limit
+**Backend:** Node.js 20+, Express 5, MongoDB with Mongoose, Redis (ioredis), Socket.IO, JSON Web Tokens, bcrypt, zod, Multer, Sharp, Cloudinary, Helmet, express-rate-limit, pino
 
 **Tooling:** ESLint, Prettier, GitHub Actions CI
 
@@ -59,6 +59,45 @@ one-to-one in real time with live notifications and online presence.
 In production a single Node.js process serves the REST API (`/api/v1/*`), the Socket.IO
 endpoint, and the built React app. More diagrams (database design, component tree, sequence
 diagrams) are in [docs/](docs/README.md).
+
+### Performance and reliability layer
+
+Measured before/after numbers, and the commands to reproduce them, are in [METRICS.md](METRICS.md).
+
+- **Pagination.** Feed, hashtag pages, profile grids and comments use keyset (cursor)
+  pagination on `(createdAt, _id)`: the client passes the opaque `nextCursor` back as
+  `?cursor=`, and every page is a single index range scan on a compound index
+  (`{author|hashtags|post, createdAt, _id}`). Posts carry `commentCount` instead of embedding their
+  comments; comments load 20 at a time. The React feed, profile grid and comment dialog
+  infinite-scroll.
+- **Caching (Redis, optional).** A read-through cache (`backend/utils/cache.js`) holds post
+  details, the viewer-independent part of profiles, block/mute lists and follower/privacy data.
+  Feed pages store only post ids under a generation counter (bumped by new/deleted posts, follows,
+  blocks, mutes and privacy changes) and are hydrated from per-post keys, so a like or comment
+  invalidates one key instead of every feed. Every write that affects cached data invalidates it
+  right after the database write; TTLs (60–300 s) bound anything missed. If Redis is down or
+  slow (250 ms timeout, no offline queue), requests are served from MongoDB, and the cache is
+  purged when Redis reconnects. Responses carry `X-Cache: HIT|MISS`.
+- **Rate limiting.** Limits are stored in Redis so they hold across server instances: API
+  1000/15 min per IP, login/signup 20/15 min per IP, failed logins 10/15 min per account,
+  direct messages 30/min per user. Without Redis each instance enforces them in memory.
+- **Validation.** zod schemas (`backend/validation/schemas.js`) check the body of every main write
+  endpoint, so only the expected types reach MongoDB queries.
+- **Observability.** pino JSON logs, one line per request with request id, user id, status and
+  response time; `X-Request-Id` is accepted/propagated and returned. `GET /health` pings MongoDB
+  and Redis: `ok`, `degraded` (Redis down, 200) or `error` (MongoDB down, 503).
+
+### Local services and benchmarks
+
+```bash
+docker compose up -d          # MongoDB (replica set) on :27018 and Redis on :6379
+source scripts/bench-env.sh   # point the backend at those LOCAL services only
+npm run seed                  # 50 users, 5,000 posts, ~114k comments (drops aura_bench first)
+bash scripts/restart-bench-server.sh
+npm run bench -- --label my-run          # autocannon: feed, profile, post, comments
+node scripts/verify-cache.js             # cache invalidation checks
+bash scripts/run-k6.sh 4-k6 backend/index.js 5055 50 100 200   # k6 load test (Docker)
+```
 
 ## Getting started
 
@@ -86,6 +125,7 @@ cp .env.example .env
 | Variable                | Required | Description                                                                            |
 | ----------------------- | :------: | -------------------------------------------------------------------------------------- |
 | `MONGO_URL`             |    ✅    | MongoDB connection string                                                              |
+| `REDIS_URL`             |          | Redis for caching and shared rate limits (optional; the app runs without it)           |
 | `JWT_SECRET`            |    ✅    | Secret used to sign session tokens (long random string)                                |
 | `CLOUDINARY_CLOUD_NAME` |    ✅    | Cloudinary cloud name                                                                  |
 | `CLOUDINARY_API_KEY`    |    ✅    | Cloudinary API key                                                                     |
@@ -137,7 +177,7 @@ The app is then served at `http://localhost:5000`.
 4. Optionally set `VITE_ADMIN_USER_ID` (it is embedded into the frontend at build time).
 5. Set `ACCESS_CODE` to enable the Explore page and following private accounts.
 
-Health check endpoint: `GET /api/health`.
+Health check endpoint: `GET /health` (also `/api/health`): checks MongoDB and Redis.
 
 ## Project structure
 
@@ -160,6 +200,9 @@ Aura/
 │       ├── hooks/          # Data-fetching & real-time hooks
 │       ├── lib/            # Config and helpers
 │       └── redux/          # Store and slices
+├── scripts/                # Seed data, benchmarks, cache/security checks
+├── load/                   # k6 load test
+├── bench/results/          # Raw benchmark results (see METRICS.md)
 ├── docs/                   # API reference, diagrams, notes, presentations
 └── .github/workflows/      # CI
 ```
@@ -172,8 +215,9 @@ See the **[full API reference](docs/api.md)** and the **[real-time events](docs/
 ## Security
 
 Passwords are hashed with bcrypt, sessions are `httpOnly` cookies, and Socket.IO connections are
-authenticated. The API sends Helmet security headers, is rate-limited, validates ids, and only
-accepts image uploads. See [SECURITY.md](SECURITY.md) to report a vulnerability.
+authenticated. The API sends Helmet security headers, has Redis-backed rate limits (including
+per-account failed-login and per-user messaging limits), validates request bodies with zod and
+ids, and only accepts image uploads. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## Contributing
 

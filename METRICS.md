@@ -190,13 +190,13 @@ Results from `scripts/security-check.js` (raw: `bench/results/3-security*.json`)
 **two** backend instances (`:5056`, `:5057`) with rate limits enabled, sharing one Redis.
 Requests alternate between the instances.
 
-| Check                                                | Before (baseline code)         | After, Redis up       | After, Redis down                   |
-| ---------------------------------------------------- | ------------------------------ | --------------------- | ----------------------------------- |
-| Login with `{"email":{"$gt":""}}` + a valid password | **200, logged in as `user01`** | 400                   | 400                                 |
-| Failed logins on one account before 429              | 20/IP limit only, per instance | 429 on attempt **11** | 429 on attempt 21 (10 per instance) |
-| Messages per user per minute before 429              | no limit                       | 429 on message **31** | 429 on message 61 (30 per instance) |
-| Malformed write payloads (9 cases)                   | not measured                   | all 400               | all 400                             |
-| Password hash format (new signup)                    | `$2b$10$` (bcrypt)             | `$2b$10$`             | `$2b$10$`                           |
+| Check                                                | Before (baseline code)                                   | After, Redis up       | After, Redis down                   |
+| ---------------------------------------------------- | -------------------------------------------------------- | --------------------- | ----------------------------------- |
+| Login with `{"email":{"$gt":""}}` + a valid password | **200, logged in as `user01`**                           | 400                   | 400                                 |
+| Failed logins on one account before 429              | 20/IP limit only, per instance (from code, not measured) | 429 on attempt **11** | 429 on attempt 21 (10 per instance) |
+| Messages per user per minute before 429              | no limit (from code, not measured)                       | 429 on message **31** | 429 on message 61 (30 per instance) |
+| Malformed write payloads (9 cases)                   | not measured                                             | all 400               | all 400                             |
+| Password hash format (new signup)                    | `$2b$10$` (bcrypt; from code)                            | `$2b$10$`             | `$2b$10$`                           |
 
 What changed:
 

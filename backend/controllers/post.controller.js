@@ -10,19 +10,14 @@ import { uploadImage, uploadVideo } from '../utils/cloudinary.js';
 import { getRelationshipFilters, isBlockedBetween } from '../utils/blocking.js';
 import { containsBlockedWords, escapeRegExp } from '../utils/moderation.js';
 import { notify, unnotify } from '../utils/notify.js';
+import { decodeCursor, NEWEST_FIRST, olderThanFilter, pageLimit, toPage } from '../utils/pagination.js';
+import { findPostById, findPostPage } from '../utils/postQueries.js';
 import { extractHashtags, extractMentions } from '../utils/text.js';
 
 const AUTHOR_FIELDS = 'username profilePicture';
-const PAGE_SIZE = 10;
-const MAX_PAGE_SIZE = 30;
+const COMMENT_PAGE_SIZE = 20;
+const MAX_COMMENT_PAGE_SIZE = 50;
 const MAX_VIDEOS_PER_POST = 1;
-
-const populatePostDetails = (query) =>
-  query.populate({ path: 'author', select: `${AUTHOR_FIELDS} isPrivate` }).populate({
-    path: 'comments',
-    options: { sort: { createdAt: -1 } },
-    populate: { path: 'author', select: AUTHOR_FIELDS },
-  });
 
 const isAdmin = (userId) => Boolean(config.adminUserId) && userId === config.adminUserId;
 
@@ -47,30 +42,7 @@ const canViewAuthor = async (viewerId, authorId) => {
   return !author.isPrivate || (author.followers || []).some((id) => String(id) === String(viewerId));
 };
 
-/** Cursor pagination: posts older than the post `before` (stable for equal timestamps). */
-const olderThan = async (beforeId) => {
-  if (!beforeId || !mongoose.isValidObjectId(beforeId)) return {};
-  const pivot = await Post.findById(beforeId).select('createdAt').lean();
-  if (!pivot) return {};
-  return {
-    $or: [{ createdAt: { $lt: pivot.createdAt } }, { createdAt: pivot.createdAt, _id: { $lt: pivot._id } }],
-  };
-};
-
-const pageSize = (value) => Math.min(Math.max(Number.parseInt(value, 10) || PAGE_SIZE, 1), MAX_PAGE_SIZE);
-
-const findPage = async (filter, req) => {
-  const limit = pageSize(req.query.limit);
-  const cursor = await olderThan(req.query.before);
-  const posts = await populatePostDetails(
-    Post.find({ ...filter, ...cursor })
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(limit + 1),
-  );
-  const hasMore = posts.length > limit;
-  const page = posts.slice(0, limit);
-  return { posts: page, hasMore, nextCursor: hasMore ? page[page.length - 1]._id : null };
-};
+const findPage = (filter, req) => findPostPage(filter, req.query);
 
 /** Notifies users @mentioned in `text` (only those not already in `previous`). */
 const notifyMentions = async ({ text, previous = '', actor, post }) => {
@@ -135,10 +107,16 @@ export const addNewPost = async (req, res) => {
   await post.populate({ path: 'author', select: '-password -email -followRequests' });
   await notifyMentions({ text: caption, actor: authorId, post: post._id });
 
-  return res.status(201).json({ success: true, message: 'Post created successfully', post });
+  return res
+    .status(201)
+    .json({
+      success: true,
+      message: 'Post created successfully',
+      post: { ...post.toObject(), commentCount: 0 },
+    });
 };
 
-/** GET /api/v1/post/all?before=<postId>&limit=10 — the home feed, newest first, paginated. */
+/** GET /api/v1/post/all?cursor=<nextCursor>&limit=10 — the home feed, newest first, paginated. */
 export const getAllPosts = async (req, res) => {
   const page = await findPage(
     { author: { $in: await visibleAuthorIds(req.id, { excludeMuted: true }) } },
@@ -164,7 +142,7 @@ export const getPostsByTag = async (req, res) => {
 
 /** GET /api/v1/post/:id — a single post (e.g. opened from a notification). */
 export const getPost = async (req, res) => {
-  const post = await populatePostDetails(Post.findById(req.params.id));
+  const post = await findPostById(req.params.id);
   if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
   if (!(await canViewAuthor(req.id, post.author._id))) {
     return res.status(403).json({ success: false, message: 'This post is from a private account' });
@@ -172,10 +150,10 @@ export const getPost = async (req, res) => {
   return res.status(200).json({ success: true, post });
 };
 
-/** GET /api/v1/post/userpost/all — the logged-in user's own posts. */
+/** GET /api/v1/post/userpost/all?cursor= — the logged-in user's own posts, paginated. */
 export const getUserPost = async (req, res) => {
-  const posts = await populatePostDetails(Post.find({ author: req.id }).sort({ createdAt: -1 }));
-  return res.status(200).json({ success: true, posts });
+  const page = await findPage({ author: req.id }, req);
+  return res.status(200).json({ success: true, ...page });
 };
 
 /** PATCH /api/v1/post/:id — edit the caption (author only). */
@@ -197,7 +175,7 @@ export const editPost = async (req, res) => {
   );
   await notifyMentions({ text: caption, previous, actor: req.id, post: post._id });
 
-  const updated = await populatePostDetails(Post.findById(post._id));
+  const updated = await findPostById(post._id);
   return res.status(200).json({ success: true, message: 'Post updated', post: updated });
 };
 
@@ -256,13 +234,20 @@ export const addComment = async (req, res) => {
   return res.status(201).json({ success: true, message: 'Comment added', comment });
 };
 
-/** GET|POST /api/v1/post/:id/comment/all */
+/** GET|POST /api/v1/post/:id/comment/all?cursor=&limit=20 — newest first, paginated. */
 export const getCommentsOfPost = async (req, res) => {
-  const comments = await Comment.find({ post: req.params.id })
-    .sort({ createdAt: -1 })
-    .populate('author', AUTHOR_FIELDS);
+  const limit = pageLimit(req.query.limit, { fallback: COMMENT_PAGE_SIZE, max: MAX_COMMENT_PAGE_SIZE });
+  const comments = await Comment.find({
+    post: req.params.id,
+    ...olderThanFilter(decodeCursor(req.query.cursor)),
+  })
+    .sort(NEWEST_FIRST)
+    .limit(limit + 1)
+    .populate('author', AUTHOR_FIELDS)
+    .lean();
+  const { items, hasMore, nextCursor } = toPage(comments, limit);
 
-  return res.status(200).json({ success: true, comments });
+  return res.status(200).json({ success: true, comments: items, hasMore, nextCursor });
 };
 
 /** DELETE /api/v1/post/delete/:id — the author or the admin can delete a post. */

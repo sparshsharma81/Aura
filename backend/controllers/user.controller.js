@@ -17,6 +17,8 @@ import { baseCookieOptions, UNLOCK_COOKIE } from '../utils/cookies.js';
 import { getRelationshipFilters, isBlockedBetween } from '../utils/blocking.js';
 import { escapeRegExp } from '../utils/moderation.js';
 import { notify, unnotify } from '../utils/notify.js';
+import { NEWEST_FIRST } from '../utils/pagination.js';
+import { findPostPage, findPosts } from '../utils/postQueries.js';
 
 const PUBLIC_USER_FIELDS = '-password -email -followRequests -blocked -muted';
 const MIN_PASSWORD_LENGTH = 6;
@@ -96,14 +98,8 @@ export const logout = (req, res) =>
     .clearCookie(UNLOCK_COOKIE, authCookieOptions)
     .json({ success: true, message: 'Logged out successfully' });
 
-const populatedPostFields = {
-  options: { sort: { createdAt: -1 } },
-  select: 'image media caption likes comments author createdAt',
-  populate: [
-    { path: 'author', select: 'username profilePicture' },
-    { path: 'comments', populate: { path: 'author', select: 'username profilePicture' } },
-  ],
-};
+/** Profile grids load this many posts at a time (a multiple of the 3-column grid). */
+const PROFILE_PAGE_SIZE = 24;
 
 const includesId = (list = [], id) => list.some((value) => String(value) === String(id));
 
@@ -157,23 +153,54 @@ export const getProfile = async (req, res) => {
 
   const locked = base.isPrivate && !isOwnProfile && !includesId(base.followers, req.id);
 
-  let query = User.findById(req.params.id).select(
-    isOwnProfile ? '-password -followRequests -blocked -muted' : PUBLIC_USER_FIELDS,
-  );
-  if (!locked) query = query.populate({ path: 'posts', ...populatedPostFields });
-  if (isOwnProfile) query = query.populate({ path: 'bookmarks', ...populatedPostFields });
-  const user = (await query).toObject();
+  const fields = isOwnProfile ? '-password -followRequests -blocked -muted' : PUBLIC_USER_FIELDS;
+  const [doc, postPage, bookmarks] = await Promise.all([
+    User.findById(req.params.id).select(`${fields} -posts -bookmarks`),
+    locked ? null : findPostPage({ author: req.params.id }, { limit: PROFILE_PAGE_SIZE }),
+    isOwnProfile ? findBookmarkedPosts(req.id) : [],
+  ]);
+  const user = doc.toObject();
 
   // Accounts created before a field existed don't have it in the database (lean() skips schema defaults).
   user.postsCount = base.posts?.length || 0;
-  if (locked) user.posts = [];
-  if (!isOwnProfile) user.bookmarks = []; // saved posts are private, like on Instagram
+  // First page of the grid; the rest comes from GET /user/:id/posts?cursor=<postsCursor>.
+  user.posts = postPage?.posts || [];
+  user.postsHasMore = Boolean(postPage?.hasMore);
+  user.postsCursor = postPage?.nextCursor || null;
+  user.bookmarks = bookmarks; // saved posts are private, like on Instagram
   user.isLocked = locked;
   user.mutedByMe = mutedByMe;
   user.requested = includesId(base.followRequests, req.id);
   if (isOwnProfile) user.followRequestsCount = base.followRequests?.length || 0;
 
   return res.status(200).json({ success: true, message: 'User profile fetched successfully', user });
+};
+
+/** The viewer's saved posts, newest first (comments are not embedded, see POST_PROJECTION). */
+const findBookmarkedPosts = async (userId) => {
+  const me = await User.findById(userId).select('bookmarks').lean();
+  if (!me?.bookmarks?.length) return [];
+  return findPosts({ _id: { $in: me.bookmarks } }).sort(NEWEST_FIRST);
+};
+
+/** GET /api/v1/user/:id/posts?cursor=&limit=24 — next pages of a profile grid. */
+export const getUserPosts = async (req, res) => {
+  const isOwnProfile = req.params.id === req.id;
+  const owner = await User.findById(req.params.id).select('isPrivate followers').lean();
+  if (!owner) return res.status(404).json({ success: false, message: 'User not found' });
+  if (!isOwnProfile) {
+    if (await isBlockedBetween(req.id, req.params.id)) {
+      return res.status(404).json({ success: false, message: "Sorry, this page isn't available." });
+    }
+    if (owner.isPrivate && !includesId(owner.followers, req.id)) {
+      return res.status(403).json({ success: false, message: 'This account is private' });
+    }
+  }
+  const page = await findPostPage(
+    { author: req.params.id },
+    { cursor: req.query.cursor, limit: req.query.limit || PROFILE_PAGE_SIZE },
+  );
+  return res.status(200).json({ success: true, ...page });
 };
 
 /** GET /api/v1/user/by-username/:username — resolves @mentions to a profile id. */

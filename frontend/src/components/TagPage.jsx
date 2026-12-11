@@ -26,7 +26,7 @@ const TagPage = () => {
       setLoading(true);
       try {
         const res = await axios.get(`${API_URL}/api/v1/post/tag/${encodeURIComponent(tag)}`, {
-          params: before ? { before } : {},
+          params: before ? { cursor: before } : {},
           withCredentials: true,
         });
         setPosts((list) => (before ? [...list, ...res.data.posts] : res.data.posts));

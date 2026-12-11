@@ -280,7 +280,72 @@ Reproduce:
 
 ```bash
 git archive 25e7f06 backend | tar -x -C bench/baseline-src   # baseline code (gitignored)
+echo '{"private":true}' > bench/baseline-src/package.json \
+  && npm install --prefix bench/baseline-src morgan@1           # removed from the app in Step 5
 bash scripts/run-k6.sh 4-k6-baseline bench/baseline-src/backend/index.js 5060 50 100 200
 bash scripts/run-k6.sh 4-k6 backend/index.js 5055 50 100 200
 node scripts/k6-table.js bench/results/4-k6-*.json
+```
+
+## Step 5: Observability
+
+What changed:
+
+- **Structured logging (pino + pino-http)** replaces morgan: one JSON line per request with request
+  id, method, URL, status, `responseTime` (ms) and the authenticated `userId`; 4xx logged as `warn`,
+  5xx as `error`. Cookies/authorization headers are redacted. `npm run dev` pipes through pino-pretty.
+- **Request ids:** a safe incoming `X-Request-Id` (`[\w.-]{1,64}`) is propagated, anything else is
+  replaced by a UUID; the id is returned in the `X-Request-Id` header and in 500 responses.
+  Verified: `X-Request-Id: trace-abc-123` appeared in the response and in the log line;
+  `X-Request-Id: <script>` was replaced by a UUID.
+- **`GET /health`** (and `/api/health`, previous fields kept) pings MongoDB and Redis with a 1 s
+  timeout each. Verified by stopping the containers:
+
+| State             | HTTP | `status`                                        |
+| ----------------- | ---: | ----------------------------------------------- |
+| Both up           |  200 | `ok` (Mongo ping 2.5 ms, Redis ping 1.6 ms)     |
+| Redis stopped     |  200 | `degraded` (the app keeps serving from MongoDB) |
+| MongoDB stopped   |  503 | `error`                                         |
+| MongoDB restarted |  200 | `ok` (recovered without restarting the server)  |
+
+### Final benchmark and a note on measurement drift
+
+Same procedure as Step 2 (re-seed, flush Redis, restart, cached reads):
+
+| Run     | Endpoint | Avg latency | p95 latency | Req/s | Payload (raw) | Payload (gzip) | Non-2xx |
+| ------- | -------- | ----------: | ----------: | ----: | ------------: | -------------: | ------: |
+| 5-final | feed     |     16.2 ms |     33.5 ms | 618.1 |        9.4 KB |         1.5 KB |       0 |
+| 5-final | profile  |     15.3 ms |     28.6 ms | 653.6 |       23.4 KB |         2.9 KB |       0 |
+| 5-final | post     |     13.2 ms |     26.1 ms | 758.7 |        1.3 KB |         0.4 KB |       0 |
+| 5-final | comments |     35.2 ms |     66.5 ms | 284.5 |        6.4 KB |         1.0 KB |       0 |
+
+These are lower than the Step 2 cache-hit numbers, so I investigated before accepting either:
+
+1. **Logging on vs. silent** (`LOG_LEVEL=silent`, same code, alternated, 10 s runs): feed
+   581 / 540 req/s silent vs. 601 / 624 req/s with logging, so log volume is not the cause.
+2. **Step 2 code vs. final code, alternated in the same session** (server logs written outside the
+   OneDrive-synced repo folder, 10 s runs): feed 567 / 567 / 563 req/s (Step 2 code) vs.
+   624 / 507 req/s (final code); post 680 / 600 / 530 vs. 675 / 723 req/s. **No measurable cost
+   from Steps 3–5 on these paths.**
+3. The Step 2 code itself measured ~565 req/s on the feed in that session vs. 1122 req/s when
+   first recorded, so the gap is **machine-level drift** over the ~2 hours of testing (thermal
+   state, background load), not a code regression. A third experiment, removing the pino-http
+   middleware entirely, gave results ranging from 194 to 868 req/s within minutes, which is too
+   noisy to draw any conclusion from.
+
+**How to read this file:** compare runs _within_ a step (they ran back to back). Cross-step
+ratios against the baseline are large enough (5–78×) that drift of this size does not change
+them qualitatively, but treat the exact multipliers as ± the drift shown here. For publication-grade
+numbers, re-run all steps back to back on a dedicated, idle machine.
+
+Also note: in Steps 0–4 the server logs were written inside the repo, which lives in a
+OneDrive-synced folder; from Step 5 on, the scripts write them to the OS temp dir
+(`BENCH_LOG_DIR`, default `/tmp`). That condition was the same for every run within Steps 0–4.
+
+Reproduce:
+
+```bash
+node scripts/seed.js && docker exec aura-redis-1 redis-cli FLUSHALL
+bash scripts/restart-bench-server.sh && node scripts/bench.js --label 5-final
+curl -i localhost:5055/health
 ```

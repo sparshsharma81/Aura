@@ -32,3 +32,4 @@ coverage/
 *.local
 bench/server*.log
 bench/baseline-src/
+bench/step2-src/

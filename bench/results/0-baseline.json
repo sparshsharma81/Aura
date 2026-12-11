@@ -1,0 +1,253 @@
+{
+  "label": "0-baseline",
+  "at": "2026-12-11T13:53:11.168Z",
+  "base": "http://localhost:5055",
+  "duration": 15,
+  "connections": 10,
+  "runs": 3,
+  "warmup": 3,
+  "targets": {
+    "profileId": "6b1bff4dd60d51cd43fa59b1",
+    "profilePosts": 64,
+    "postId": "6b1bff4dd60d51cd43faf75c",
+    "postComments": 74
+  },
+  "results": {
+    "feed": {
+      "route": "/api/v1/post/all",
+      "status": 200,
+      "rawBytes": 123972,
+      "gzipBytes": 9202,
+      "median": {
+        "rps": 29.94,
+        "avgMs": 334.3668073496659,
+        "p95Ms": 562.7466,
+        "p99Ms": 924.2125
+      },
+      "runs": [
+        {
+          "requests": 418,
+          "rps": 27.87,
+          "avgMs": 359.0567918660289,
+          "p50Ms": 327.8016,
+          "p95Ms": 562.7466,
+          "p99Ms": 924.2125,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 418
+          }
+        },
+        {
+          "requests": 490,
+          "rps": 32.67,
+          "avgMs": 302.92636163265325,
+          "p50Ms": 289.2883,
+          "p95Ms": 415.3696,
+          "p99Ms": 491.4741,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 490
+          }
+        },
+        {
+          "requests": 449,
+          "rps": 29.94,
+          "avgMs": 334.3668073496659,
+          "p50Ms": 289.9688,
+          "p95Ms": 827.5953,
+          "p99Ms": 1025.7609,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 449
+          }
+        }
+      ],
+      "medianRunStatuses": {
+        "200": 449
+      }
+    },
+    "profile": {
+      "route": "/api/v1/user/6b1bff4dd60d51cd43fa59b1/profile",
+      "status": 200,
+      "rawBytes": 523028,
+      "gzipBytes": 41107,
+      "median": {
+        "rps": 14.67,
+        "avgMs": 658.0033827272725,
+        "p95Ms": 819.2706,
+        "p99Ms": 955.554
+      },
+      "runs": [
+        {
+          "requests": 220,
+          "rps": 14.67,
+          "avgMs": 664.3423586363633,
+          "p50Ms": 656.0186,
+          "p95Ms": 819.2706,
+          "p99Ms": 835.115,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 220
+          }
+        },
+        {
+          "requests": 230,
+          "rps": 15.34,
+          "avgMs": 654.8297826086957,
+          "p50Ms": 622.538,
+          "p95Ms": 808.9652,
+          "p99Ms": 955.554,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 230
+          }
+        },
+        {
+          "requests": 220,
+          "rps": 14.67,
+          "avgMs": 658.0033827272725,
+          "p50Ms": 627.1503,
+          "p95Ms": 842.5318,
+          "p99Ms": 1142.5674,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 220
+          }
+        }
+      ],
+      "medianRunStatuses": {
+        "200": 220
+      }
+    },
+    "post": {
+      "route": "/api/v1/post/6b1bff4dd60d51cd43faf75c",
+      "status": 200,
+      "rawBytes": 25017,
+      "gzipBytes": 2478,
+      "median": {
+        "rps": 127.8,
+        "avgMs": 78.5203232655191,
+        "p95Ms": 123.5454,
+        "p99Ms": 161.6124
+      },
+      "runs": [
+        {
+          "requests": 1917,
+          "rps": 127.8,
+          "avgMs": 78.5203232655191,
+          "p50Ms": 72.5997,
+          "p95Ms": 123.5454,
+          "p99Ms": 161.6124,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 1917
+          }
+        },
+        {
+          "requests": 1985,
+          "rps": 132.34,
+          "avgMs": 75.83039823677584,
+          "p50Ms": 69.8616,
+          "p95Ms": 114.1287,
+          "p99Ms": 158.4952,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 1985
+          }
+        },
+        {
+          "requests": 1722,
+          "rps": 114.8,
+          "avgMs": 87.30717607433229,
+          "p50Ms": 75.6459,
+          "p95Ms": 159.4665,
+          "p99Ms": 193.4813,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 1722
+          }
+        }
+      ],
+      "medianRunStatuses": {
+        "200": 1917
+      }
+    },
+    "comments": {
+      "route": "/api/v1/post/6b1bff4dd60d51cd43faf75c/comment/all",
+      "status": 200,
+      "rawBytes": 23702,
+      "gzipBytes": 2194,
+      "median": {
+        "rps": 188,
+        "avgMs": 53.506132234042624,
+        "p95Ms": 86.1583,
+        "p99Ms": 126.5149
+      },
+      "runs": [
+        {
+          "requests": 2820,
+          "rps": 188,
+          "avgMs": 53.506132234042624,
+          "p50Ms": 48.4761,
+          "p95Ms": 86.1583,
+          "p99Ms": 126.5149,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 2820
+          }
+        },
+        {
+          "requests": 2790,
+          "rps": 186,
+          "avgMs": 53.9977057706092,
+          "p50Ms": 46.773,
+          "p95Ms": 95.5675,
+          "p99Ms": 131.5649,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 2790
+          }
+        },
+        {
+          "requests": 2879,
+          "rps": 191.94,
+          "avgMs": 52.15096540465439,
+          "p50Ms": 46.5105,
+          "p95Ms": 85.5383,
+          "p99Ms": 113.4497,
+          "non2xx": 0,
+          "errors": 0,
+          "timeouts": 0,
+          "statuses": {
+            "200": 2879
+          }
+        }
+      ],
+      "medianRunStatuses": {
+        "200": 2820
+      }
+    }
+  }
+}

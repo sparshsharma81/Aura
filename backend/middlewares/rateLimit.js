@@ -1,5 +1,7 @@
 import { rateLimit } from 'express-rate-limit';
 
+import config from '../config/env.js';
+
 const limitExceeded = (req, res) =>
   res.status(429).json({ success: false, message: 'Too many requests. Please try again later.' });
 
@@ -11,7 +13,7 @@ const limitExceeded = (req, res) =>
 export const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 1000,
-  skip: (req) => req.path.startsWith('/v1/explore/image/'),
+  skip: (req) => config.rateLimitDisabled || req.path.startsWith('/v1/explore/image/'),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   handler: limitExceeded,
@@ -21,6 +23,7 @@ export const apiLimiter = rateLimit({
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
+  skip: () => config.rateLimitDisabled,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   handler: limitExceeded,

@@ -99,6 +99,15 @@ node scripts/verify-cache.js             # cache invalidation checks
 bash scripts/run-k6.sh 4-k6 backend/index.js 5055 50 100 200   # k6 load test (Docker)
 ```
 
+### Frontend data layer (TanStack Query)
+
+Reads go through [TanStack Query](https://tanstack.com/query): the feed and comments are infinite
+queries, profiles, single posts, suggested users and user search are cached queries. Cached data
+shows instantly and revalidates in the background, identical in-flight requests are merged, and
+search is debounced. Redux still holds the posts and profile that like/follow/comment buttons edit
+optimistically. The cache is cleared on logout and when a session expires, so one account never
+sees another's data. Measured effect: see METRICS.md, Step 6.
+
 ### End-to-end tests (Playwright)
 
 ```bash

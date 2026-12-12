@@ -69,8 +69,10 @@ test('typing in search sends one debounced request, not one per keystroke', asyn
   await expect(page.getByText('Searching...')).toHaveCount(0);
   counts.search = 0;
 
+  const finalResponse = page.waitForResponse((res) => res.url().includes('query=user05'));
   await box.pressSequentially('user05', { delay: 60 }); // 6 keystrokes
-  await expect(page.getByText('user05', { exact: true }).first()).toBeVisible();
+  await finalResponse;
+  await page.waitForTimeout(500); // let any straggler requests show up in the count
   console.log(`[net] search requests for typing 6 characters: ${counts.search}`);
   expect(counts.search).toBe(1);
 });

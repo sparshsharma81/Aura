@@ -3,6 +3,8 @@ import { toast } from 'sonner';
 
 import { setAuthUser } from '@/redux/authSlice';
 
+import { queryClient } from './queryClient';
+
 /**
  * Returns a human-readable message for any request error, including network
  * failures where `error.response` is undefined (e.g. the server is waking up).
@@ -30,6 +32,7 @@ export const setupApiInterceptors = (store) => {
       const isAuthRequest = /\/api\/v1\/user\/(login|register|logout)/.test(error?.config?.url || '');
       if (error?.response?.status === 401 && !isAuthRequest && store.getState().auth.user) {
         store.dispatch(setAuthUser(null));
+        queryClient.clear();
         toast.error('Your session has expired. Please log in again.');
       }
       return Promise.reject(error);

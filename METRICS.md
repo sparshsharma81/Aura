@@ -349,3 +349,19 @@ node scripts/seed.js && docker exec aura-redis-1 redis-cli FLUSHALL
 bash scripts/restart-bench-server.sh && node scripts/bench.js --label 5-final
 curl -i localhost:5055/health
 ```
+
+## Step 6: TanStack Query on the frontend (client-side request counts)
+
+Measured with `e2e/network-cache.spec.js` (Playwright, real browser, seeded local data): the number
+of API requests the browser actually sends for the same user flow, on `main` (hand-written
+fetch hooks) versus this branch (TanStack Query: cache, request deduplication, debounced search).
+
+| Flow                                             | Before (main) | After |
+| ------------------------------------------------ | ------------- | ----- |
+| Home → Profile → Home: `GET /post/all`           | 2             | 1     |
+| Open one post's comments 3 times: `/comment/all` | 3             | 1     |
+| Type 6 characters in search: `/user/search`      | 6             | 1     |
+
+These are request counts, not latency; they show fewer round trips, not a measured speed-up in
+milliseconds. Cached data is revalidated in the background (30 s default freshness), so screens
+show instantly while staying current.

@@ -1,3 +1,4 @@
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogTrigger, DialogTitle, DialogDescription } from './ui/dialog';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
@@ -15,13 +16,11 @@ import { commentCountOf } from '@/lib/utils';
 import LoadMoreSentinel from './LoadMoreSentinel';
 import { getErrorMessage } from '@/lib/api';
 import { ADMIN_USER_ID, API_URL } from '@/lib/config';
+import { keys } from '@/lib/queryClient';
 
 const CommentDialog = ({ open, setOpen, scopePosts }) => {
   const [text, setText] = useState('');
   const { selectedPost, posts } = useSelector((store) => store.post);
-  const [comment, setComment] = useState([]);
-  const [commentCursor, setCommentCursor] = useState(null);
-  const [loadingComments, setLoadingComments] = useState(false);
   const { user } = useSelector((store) => store.auth);
   const dispatch = useDispatch();
   const url = API_URL;
@@ -72,51 +71,38 @@ const CommentDialog = ({ open, setOpen, scopePosts }) => {
     setCurrentIndex(newIdx);
   };
 
-  // Comments are loaded page by page (newest first) instead of being embedded in the post.
+  // Comments are loaded page by page (newest first) and cached per post, so reopening a post
+  // shows its comments instantly while they revalidate.
   const selectedPostId = selectedPost?._id;
-  const fetchComments = async (postId, cursor) => {
-    setLoadingComments(true);
-    try {
-      const res = await axios.get(`${url}/api/v1/post/${postId}/comment/all`, {
-        params: cursor ? { cursor } : {},
+  const queryClient = useQueryClient();
+  const commentsQuery = useInfiniteQuery({
+    queryKey: keys.comments(selectedPostId),
+    enabled: Boolean(open && selectedPostId),
+    initialPageParam: null,
+    queryFn: async ({ pageParam }) => {
+      const res = await axios.get(`${url}/api/v1/post/${selectedPostId}/comment/all`, {
+        params: pageParam ? { cursor: pageParam } : {},
         withCredentials: true,
       });
       return res.data;
-    } finally {
-      setLoadingComments(false);
-    }
-  };
+    },
+    getNextPageParam: (last) => (last.hasMore ? last.nextCursor : undefined),
+  });
+  const comment = useMemo(() => {
+    const seen = new Set();
+    return (commentsQuery.data?.pages || [])
+      .flatMap((page) => page.comments || [])
+      .filter((c) => !seen.has(String(c._id)) && seen.add(String(c._id)));
+  }, [commentsQuery.data]);
+  const commentCursor = commentsQuery.hasNextPage;
+  const loadingComments = commentsQuery.isFetching;
 
   useEffect(() => {
-    if (!open || !selectedPostId) return undefined;
-    let cancelled = false;
-    setComment([]);
-    setCommentCursor(null);
-    fetchComments(selectedPostId)
-      .then((data) => {
-        if (cancelled) return;
-        setComment(data.comments || []);
-        setCommentCursor(data.hasMore ? data.nextCursor : null);
-      })
-      .catch(() => !cancelled && toast.error('Failed to load comments'));
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, selectedPostId]);
+    if (commentsQuery.isError) toast.error('Failed to load comments');
+  }, [commentsQuery.isError]);
 
-  const loadMoreComments = async () => {
-    if (!commentCursor || loadingComments) return;
-    const postId = selectedPostId;
-    try {
-      const data = await fetchComments(postId, commentCursor);
-      if (postId !== selectedPostId) return;
-      const known = new Set(comment.map((c) => String(c._id)));
-      setComment([...comment, ...(data.comments || []).filter((c) => !known.has(String(c._id)))]);
-      setCommentCursor(data.hasMore ? data.nextCursor : null);
-    } catch {
-      toast.error('Failed to load comments');
-    }
+  const loadMoreComments = () => {
+    if (commentsQuery.hasNextPage && !commentsQuery.isFetchingNextPage) commentsQuery.fetchNextPage();
   };
 
   // Keyboard navigation: left/right arrow to navigate when dialog is open
@@ -168,7 +154,16 @@ const CommentDialog = ({ open, setOpen, scopePosts }) => {
       );
 
       if (res.data.success) {
-        setComment([res.data.comment, ...comment]);
+        queryClient.setQueryData(keys.comments(selectedPost._id), (cached) =>
+          cached
+            ? {
+                ...cached,
+                pages: cached.pages.map((page, i) =>
+                  i === 0 ? { ...page, comments: [res.data.comment, ...(page.comments || [])] } : page,
+                ),
+              }
+            : cached,
+        );
         dispatch(updatePost({ _id: selectedPost._id, commentCount: commentCountOf(selectedPost) + 1 }));
         toast.success(res.data.message);
         setText('');

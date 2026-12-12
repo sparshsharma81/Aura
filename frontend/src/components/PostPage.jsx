@@ -1,10 +1,11 @@
 import axios from 'axios';
 import { Loader2, Lock } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useQuery } from '@tanstack/react-query';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 import { useParams } from 'react-router-dom';
 
 import { API_URL } from '@/lib/config';
+import { keys } from '@/lib/queryClient';
 import { setPosts } from '@/redux/postSlice';
 
 import Post from './Post';
@@ -13,27 +14,29 @@ import Post from './Post';
 const PostPage = () => {
   const { id } = useParams();
   const dispatch = useDispatch();
+  const store = useStore();
   const { posts } = useSelector((store) => store.post);
-  const [status, setStatus] = useState('loading');
   const post = posts.find((p) => String(p._id) === String(id));
 
-  useEffect(() => {
-    let cancelled = false;
-    setStatus('loading');
-    axios
-      .get(`${API_URL}/api/v1/post/${id}`, { withCredentials: true })
-      .then((res) => {
-        if (cancelled) return;
-        // Put it in the store so likes/comments/edits update it like any feed post.
-        dispatch(setPosts([res.data.post, ...posts.filter((p) => String(p._id) !== String(id))]));
-        setStatus('ready');
-      })
-      .catch((error) => !cancelled && setStatus(error.response?.status === 403 ? 'private' : 'missing'));
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  const query = useQuery({
+    queryKey: keys.post(id),
+    retry: false, // 403 (private) and 404 are final answers
+    staleTime: 15_000,
+    queryFn: async () => {
+      const res = await axios.get(`${API_URL}/api/v1/post/${id}`, { withCredentials: true });
+      // Put it in the store so likes/comments/edits update it like any feed post.
+      const current = store.getState().post.posts;
+      dispatch(setPosts([res.data.post, ...current.filter((p) => String(p._id) !== String(id))]));
+      return res.data.post;
+    },
+  });
+  const status = query.isError
+    ? query.error.response?.status === 403
+      ? 'private'
+      : 'missing'
+    : query.isSuccess
+      ? 'ready'
+      : 'loading';
 
   if (status === 'loading' && !post) {
     return (

@@ -1,3 +1,4 @@
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import React, { useState, useEffect } from 'react';
 import { Search } from 'lucide-react';
 import axios from 'axios';
@@ -9,14 +10,15 @@ import useFollowToggle from '@/hooks/useFollowToggle';
 import useSafetyActions from '@/hooks/useSafetyActions';
 import { getErrorMessage } from '@/lib/api';
 import { API_URL } from '@/lib/config';
+import { keys } from '@/lib/queryClient';
 
 const SearchBox = ({ closeSearch }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
-  const [loading, setLoading] = useState(false);
   const [following, setFollowing] = useState({});
   const { user } = useSelector((store) => store.auth);
   const url = API_URL;
+  const queryClient = useQueryClient();
   const toggleFollow = useFollowToggle();
   const { toggleBlock } = useSafetyActions();
 
@@ -24,65 +26,47 @@ const SearchBox = ({ closeSearch }) => {
   const unblock = async (person) => {
     const stillBlocked = await toggleBlock(person, { confirm: false });
     if (stillBlocked === false) {
+      queryClient.invalidateQueries({ queryKey: ['user-search'] });
       setResults((list) => list.map((u) => (u._id === person._id ? { ...u, blockedByMe: false } : u)));
     }
   };
 
-  // Fetch all users on mount or when query is cleared
+  // Debounced so typing sends one request, not one per keystroke; results are cached per query.
+  const [debounced, setDebounced] = useState('');
   useEffect(() => {
-    const fetchUsers = async () => {
-      setLoading(true);
-      try {
-        const res = await axios.get(`${url}/api/v1/user/search?query=`, { withCredentials: true });
-        setResults(res.data.users || []);
-        const followingMap = {};
-        (res.data.users || []).forEach((u) => {
-          followingMap[u._id] = user?.following?.includes(u._id);
-        });
-        setFollowing(followingMap);
-      } catch {
-        setResults([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-    if (query.trim() === '') {
-      fetchUsers();
-    }
-  }, [query, user]);
+    const timer = setTimeout(() => setDebounced(query.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
 
-  const handleChange = async (e) => {
-    const value = e.target.value;
-    setQuery(value);
-
-    if (value.trim().length === 0) {
-      // Results will be set by useEffect
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const res = await axios.get(`${url}/api/v1/user/search?query=${encodeURIComponent(value)}`, {
+  const search = useQuery({
+    queryKey: keys.search(debounced),
+    staleTime: 10_000,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const res = await axios.get(`${url}/api/v1/user/search`, {
+        params: { query: debounced },
         withCredentials: true,
+        signal,
       });
-      setResults(res.data.users || []);
-      const followingMap = {};
-      (res.data.users || []).forEach((u) => {
-        followingMap[u._id] = user?.following?.includes(u._id);
-      });
-      setFollowing(followingMap);
-    } catch {
-      setResults([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+      return res.data.users || [];
+    },
+  });
+  const loading = search.isFetching && !search.isPlaceholderData ? true : query.trim() !== debounced;
+
+  useEffect(() => {
+    const users = search.data || [];
+    setResults(users);
+    setFollowing(Object.fromEntries(users.map((u) => [u._id, user?.following?.includes(u._id)])));
+  }, [search.data, user]);
+
+  const handleChange = (e) => setQuery(e.target.value);
 
   const handleFollow = async (targetUserId, username) => {
     try {
       const res = await toggleFollow(targetUserId, username);
       if (!res?.data?.success) return;
       setFollowing((prev) => ({ ...prev, [targetUserId]: res.data.type === 'followed' }));
+      queryClient.invalidateQueries({ queryKey: ['user-search'] });
       toast.success(res.data.message);
     } catch (error) {
       toast.error(getErrorMessage(error, 'Failed to update follow state'));

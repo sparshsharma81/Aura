@@ -19,14 +19,23 @@ const MAX_PASSKEYS_PER_USER = 10;
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
 /**
- * Resolves the relying party for this request. The browser's Origin must be one we allow, and
- * the rpID is the configured domain or that origin's hostname.
+ * Resolves the relying party for this request. The request's Origin must be one we allow. The
+ * rpID is the configured domain, else that origin's hostname. With a configured domain, a proxy or
+ * tunnel may rewrite the Origin header, so the browser's own origin (checked inside the signed
+ * response) is matched against every allowed origin on that domain instead.
  */
 export const resolveRelyingParty = (req) => {
   const origin = req.get('origin');
   const allowed = [...config.corsOrigins, ...config.webauthn.extraOrigins];
   if (!origin || !allowed.includes(origin)) return null;
-  return { origin, rpID: config.webauthn.rpId || new URL(origin).hostname };
+
+  const pinned = config.webauthn.rpId;
+  if (!pinned) return { origin, rpID: new URL(origin).hostname };
+  const onDomain = allowed.filter((o) => {
+    const { hostname } = new URL(o);
+    return hostname === pinned || hostname.endsWith(`.${pinned}`);
+  });
+  return { origin: onDomain, rpID: pinned };
 };
 
 /** The challenge travels in a short-lived signed cookie, so no server-side state is needed. */

@@ -12,6 +12,7 @@ import { setAuthUser } from '@/redux/authSlice';
 import { getErrorMessage } from '@/lib/api';
 import { API_URL } from '@/lib/config';
 
+import PasskeySettings from './PasskeySettings';
 import BlockedAccounts from './safety/BlockedAccounts';
 
 const EditProfile = () => {
@@ -176,6 +177,7 @@ const EditProfile = () => {
             </Button>
           )}
         </div>
+        <PasskeySettings />
         <BlockedAccounts />
       </section>
     </div>

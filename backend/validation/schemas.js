@@ -90,3 +90,14 @@ export const reportSchema = z.object({
   reason: z.enum(REPORT_REASONS, { errorMap: () => ({ message: 'Please choose a reason' }) }),
   details: z.string().max(500).optional(),
 });
+
+// WebAuthn payloads come from the browser API; @simplewebauthn validates their contents, we only
+// make sure they are objects with the expected shape before they reach it.
+const webauthnResponse = z.object({ id: z.string().min(1).max(1024) }).passthrough();
+
+export const passkeyRegisterSchema = z.object({
+  response: webauthnResponse,
+  name: z.string().trim().max(60).optional(),
+});
+
+export const passkeyLoginSchema = z.object({ response: webauthnResponse });

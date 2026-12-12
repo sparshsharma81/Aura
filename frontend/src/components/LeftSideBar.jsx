@@ -21,6 +21,7 @@ import { getErrorMessage } from '@/lib/api';
 import { API_URL } from '@/lib/config';
 import { setAuthUser, setSelectedUser } from '@/redux/authSlice';
 import { setConversations, setMessages } from '@/redux/chatSlice';
+import { queryClient } from '@/lib/queryClient';
 import { setPosts, setSelectedPost } from '@/redux/postSlice';
 import { setUnreadCount } from '@/redux/rtnSlice';
 
@@ -68,6 +69,7 @@ const LeftSidebar = () => {
       const res = await axios.get(`${API_URL}/api/v1/user/logout`, { withCredentials: true });
       if (res.data.success) {
         dispatch(setAuthUser(null));
+        queryClient.clear(); // never show the previous account's cached data
         dispatch(setSelectedPost(null));
         dispatch(setPosts([]));
         dispatch(setConversations([]));

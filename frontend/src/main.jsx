@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
 import { Provider } from 'react-redux';
 import { persistStore } from 'redux-persist';
@@ -10,6 +11,7 @@ import SecurityCodeProvider from './components/SecurityCodeProvider.jsx';
 import { Toaster } from './components/ui/sonner.jsx';
 import './index.css';
 import { setupApiInterceptors } from './lib/api.js';
+import { queryClient } from './lib/queryClient.js';
 import store from './redux/store.js';
 
 setupApiInterceptors(store);
@@ -25,12 +27,14 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       disableTransitionOnChange
     >
       <Provider store={store}>
-        <PersistGate loading={null} persistor={persistor}>
-          <SecurityCodeProvider>
-            <App />
-          </SecurityCodeProvider>
-          <Toaster position="top-center" />
-        </PersistGate>
+        <QueryClientProvider client={queryClient}>
+          <PersistGate loading={null} persistor={persistor}>
+            <SecurityCodeProvider>
+              <App />
+            </SecurityCodeProvider>
+            <Toaster position="top-center" />
+          </PersistGate>
+        </QueryClientProvider>
       </Provider>
     </ThemeProvider>
   </React.StrictMode>,

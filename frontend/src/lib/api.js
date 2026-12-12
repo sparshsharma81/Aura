@@ -1,3 +1,4 @@
+import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
 import axios from 'axios';
 import { toast } from 'sonner';
 
@@ -13,6 +14,15 @@ export const getErrorMessage = (error, fallback = 'Something went wrong. Please 
   return fallback;
 };
 
+/** True when this browser/device can use passkeys (fingerprint, Face ID, PIN, security key). */
+export const passkeysSupported = () => browserSupportsWebAuthn();
+
+/** The user closed the fingerprint prompt: not an error worth showing. */
+export const isWebAuthnCancelled = (error) =>
+  error?.name === 'NotAllowedError' ||
+  error?.name === 'AbortError' ||
+  error?.code === 'ERROR_CEREMONY_ABORTED';
+
 let interceptorsInstalled = false;
 
 /**
@@ -27,7 +37,9 @@ export const setupApiInterceptors = (store) => {
   axios.interceptors.response.use(
     (response) => response,
     (error) => {
-      const isAuthRequest = /\/api\/v1\/user\/(login|register|logout)/.test(error?.config?.url || '');
+      const isAuthRequest = /\/api\/v1\/user\/(login|register|logout|passkeys\/login)/.test(
+        error?.config?.url || '',
+      );
       if (error?.response?.status === 401 && !isAuthRequest && store.getState().auth.user) {
         store.dispatch(setAuthUser(null));
         toast.error('Your session has expired. Please log in again.');

@@ -38,6 +38,8 @@ export default defineConfig({
       MONGO_URL: 'mongodb://localhost:27018/aura_e2e?replicaSet=rs0&directConnection=true',
       REDIS_URL: 'redis://localhost:6379',
       PORT: String(PORT),
+      // Passkeys only work from an allowed origin.
+      CLIENT_URLS: baseURL,
       NODE_ENV: 'development',
       // Many logins per run from one IP; the limits themselves are covered by scripts/security-check.js.
       RATE_LIMIT_DISABLED: 'true',

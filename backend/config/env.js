@@ -61,6 +61,17 @@ const config = Object.freeze({
     apiKey: process.env.CLOUDINARY_API_KEY,
     apiSecret: process.env.CLOUDINARY_API_SECRET,
   },
+  // Passkeys (fingerprint / Face ID login). The relying-party id must be the site's domain
+  // (e.g. "aura.example.com"); when unset it is taken from the request's Origin, which must be
+  // an allowed origin (CLIENT_URLS / WEBAUTHN_ORIGINS).
+  webauthn: {
+    rpName: process.env.WEBAUTHN_RP_NAME || 'Aura',
+    rpId: process.env.WEBAUTHN_RP_ID || null,
+    extraOrigins: (process.env.WEBAUTHN_ORIGINS || '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  },
   // Origins allowed to call the API / open a socket. The production frontend is
   // served by this same server, so cross-origin access is only needed in dev or
   // when the frontend is hosted separately.

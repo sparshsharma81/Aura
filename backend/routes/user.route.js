@@ -1,6 +1,14 @@
 import express from 'express';
 
 import {
+  authenticationOptions,
+  listPasskeys,
+  registrationOptions,
+  removePasskey,
+  verifyAuthentication,
+  verifyRegistration,
+} from '../controllers/passkey.controller.js';
+import {
   approveFollowRequest,
   declineFollowRequest,
   editProfile,
@@ -31,6 +39,8 @@ import {
   followCodeSchema,
   followSchema,
   loginSchema,
+  passkeyLoginSchema,
+  passkeyRegisterSchema,
   registerSchema,
 } from '../validation/schemas.js';
 
@@ -40,9 +50,21 @@ const router = express.Router();
 router.post('/register', authLimiter, validate({ body: registerSchema }), register);
 router.post('/login', authLimiter, validate({ body: loginSchema }), loginAccountLimiter, login);
 router.get('/logout', logout);
+router.post('/passkeys/login/options', authLimiter, authenticationOptions);
+router.post(
+  '/passkeys/login/verify',
+  authLimiter,
+  validate({ body: passkeyLoginSchema }),
+  verifyAuthentication,
+);
 
 // Authenticated
 router.use(isAuthenticated);
+
+router.get('/passkeys', listPasskeys);
+router.post('/passkeys/register/options', registrationOptions);
+router.post('/passkeys/register/verify', validate({ body: passkeyRegisterSchema }), verifyRegistration);
+router.delete('/passkeys/:id', validateObjectId, removePasskey);
 
 router.get('/suggested', getSuggestedUsers);
 router.get('/search', searchUsers);

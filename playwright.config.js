@@ -40,6 +40,8 @@ export default defineConfig({
       PORT: String(PORT),
       // Passkeys only work from an allowed origin.
       CLIENT_URLS: baseURL,
+      WEBAUTHN_RP_ID: 'localhost',
+      WEBAUTHN_ORIGINS: baseURL,
       NODE_ENV: 'development',
       // Many logins per run from one IP; the limits themselves are covered by scripts/security-check.js.
       RATE_LIMIT_DISABLED: 'true',

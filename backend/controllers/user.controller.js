@@ -1,5 +1,4 @@
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 
 import config from '../config/env.js';
@@ -20,14 +19,13 @@ import { escapeRegExp } from '../utils/moderation.js';
 import { notify, unnotify } from '../utils/notify.js';
 import { NEWEST_FIRST } from '../utils/pagination.js';
 import { findPostPage, findPosts } from '../utils/postQueries.js';
+import { startSession } from '../utils/session.js';
 
 const PUBLIC_USER_FIELDS = '-password -email -followRequests -blocked -muted';
 const MIN_PASSWORD_LENGTH = 6;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const authCookieOptions = baseCookieOptions;
-
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 /** POST /api/v1/user/register */
 export const register = async (req, res) => {
@@ -74,24 +72,7 @@ export const login = async (req, res) => {
     return res.status(401).json({ success: false, message: 'Incorrect email or password' });
   }
 
-  const token = jwt.sign({ userId: user._id }, config.jwtSecret, { expiresIn: config.jwtExpiresIn });
-
-  const safeUser = {
-    _id: user._id,
-    username: user.username,
-    email: user.email,
-    profilePicture: user.profilePicture,
-    bio: user.bio,
-    gender: user.gender,
-    isPrivate: user.isPrivate,
-    followers: user.followers,
-    following: user.following,
-    posts: user.posts,
-  };
-
-  return res
-    .cookie('token', token, { ...authCookieOptions, maxAge: ONE_DAY_MS })
-    .json({ success: true, message: `Welcome back, ${user.username}`, user: safeUser });
+  return startSession(res, user);
 };
 
 /** GET /api/v1/user/logout */

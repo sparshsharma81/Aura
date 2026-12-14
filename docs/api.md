@@ -31,6 +31,21 @@ register, login and logout requires it; send requests with credentials (`withCre
 | `POST`   | `/followorunfollow/:id` | —                                                                                  | `type`: `followed` \| `unfollowed`                                                                                              |
 | `DELETE` | `/remove/:id`           | — (admin only)                                                                     | —                                                                                                                               |
 
+### Passkeys (fingerprint / Face ID / device PIN login)
+
+Built on WebAuthn (`@simplewebauthn`). Only a public key is stored; the fingerprint never leaves the
+device. The challenge travels in a 5-minute, single-use signed cookie. The request's `Origin` must be
+an allowed origin (`CLIENT_URLS` / `WEBAUTHN_ORIGINS`).
+
+| Method   | Path                         | Auth   | Body                 | Response                       |
+| -------- | ---------------------------- | ------ | -------------------- | ------------------------------ |
+| `POST`   | `/passkeys/login/options`    | public | —                    | `options` (WebAuthn request)   |
+| `POST`   | `/passkeys/login/verify`     | public | `{ response }`       | `user` + session cookie        |
+| `GET`    | `/passkeys`                  | cookie | —                    | `passkeys` (id, name, dates)   |
+| `POST`   | `/passkeys/register/options` | cookie | —                    | `options` (WebAuthn creation)  |
+| `POST`   | `/passkeys/register/verify`  | cookie | `{ response, name }` | `passkey` (max 10 per account) |
+| `DELETE` | `/passkeys/:id`              | cookie | —                    | —                              |
+
 Register and login are limited to 20 requests per 15 minutes per IP. The whole API is limited to 300.
 
 ## Posts: `/post`

@@ -29,18 +29,19 @@ one-to-one in real time with live notifications and online presence.
 
 ## Features
 
-| Area              | What you get                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **Accounts**      | Sign up / log in with JWT sessions in `httpOnly` cookies, protected routes, profile editing (bio, gender, avatar)   |
-| **Posts**         | Image upload (auto-resized with Sharp, stored on Cloudinary), captions, a chronological feed, delete your own posts |
-| **Engagement**    | Likes, comments with a profanity filter, bookmarks (saved tab on your profile)                                      |
-| **Social graph**  | Follow / unfollow, followers & following lists, suggested users, username search                                    |
-| **Privacy**       | Private accounts: their posts appear in the feed only for followers; following one requires the security code       |
-| **Messaging**     | One-to-one chat delivered instantly over Socket.IO, online indicators, message notifications                        |
-| **Notifications** | Real-time toasts for likes, comments and new followers                                                              |
-| **Stories**       | 24-hour photo stories with seen rings, auto-advancing viewer and viewer list                                        |
-| **Explore**       | A gallery from the public [nekos.best](https://nekos.best) API, unlocked with the security code                     |
-| **Moderation**    | An optional admin account can delete any post or remove a user and all of their data (transactional)                |
+| Area              | What you get                                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **Accounts**      | Sign up / log in with JWT sessions in `httpOnly` cookies, protected routes, profile editing (bio, gender, avatar)         |
+| **Posts**         | Image upload (auto-resized with Sharp, stored on Cloudinary), captions, a chronological feed, delete your own posts       |
+| **Engagement**    | Likes, comments with a profanity filter, bookmarks (saved tab on your profile)                                            |
+| **Social graph**  | Follow / unfollow, followers & following lists, suggested users, username search                                          |
+| **Privacy**       | Private accounts: their posts appear in the feed only for followers; following one requires the security code             |
+| **Passkeys**      | Optional fingerprint / Face ID / device-PIN login (WebAuthn): add a device in Edit Profile, then "Login with fingerprint" |
+| **Messaging**     | One-to-one chat delivered instantly over Socket.IO, online indicators, message notifications                              |
+| **Notifications** | Real-time toasts for likes, comments and new followers                                                                    |
+| **Stories**       | 24-hour photo stories with seen rings, auto-advancing viewer and viewer list                                              |
+| **Explore**       | A gallery from the public [nekos.best](https://nekos.best) API, unlocked with the security code                           |
+| **Moderation**    | An optional admin account can delete any post or remove a user and all of their data (transactional)                      |
 
 ## Tech stack
 
